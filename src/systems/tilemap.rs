@@ -4,11 +4,17 @@ use crate::components::{Tile, TileType};
 use crate::constants::*;
 use crate::resources::WorldSeed;
 
-const WATER_COLOR: Color = Color::srgb(0.047, 0.290, 0.431);
-/// Grassy green: where uncles can stand and fish.
-const COASTAL_LAND_COLOR: Color = Color::srgb(0.086, 0.639, 0.290);
-/// Warm steppe ochre: interior plots, reserved for future buildings.
-const INLAND_LAND_COLOR: Color = Color::srgb(0.722, 0.565, 0.267);
+use crate::art::palette::{color, GRASS, SHALLOW, STEPPE, WOOD};
+
+const WATER_COLOR: Color = color(SHALLOW[0]);
+/// Sage grass: where uncles can stand and fish.
+const COASTAL_LAND_COLOR: Color = color(GRASS[2]);
+/// Terracotta steppe: interior plots, reserved for future buildings.
+const INLAND_LAND_COLOR: Color = color(STEPPE[2]);
+/// Wooden board frame around the map.
+const FRAME_OUTER: Color = color(WOOD[1]);
+const FRAME_INNER: Color = color(WOOD[0]);
+const FRAME_WIDTH: f32 = 10.0;
 
 /// 8-neighbour offsets used for coast detection.
 const NEIGHBOURS: [(i32, i32); 8] = [
@@ -81,6 +87,17 @@ pub fn generate_tilemap(
     mut world_seed: ResMut<WorldSeed>,
 ) {
     let tile_types = classify_tiles(&roll_water_grid(&mut world_seed));
+
+    // Wooden frame behind the board, like a game board on a table.
+    let board = Vec2::new(TILE_WIDTH as f32, TILE_HEIGHT as f32) * TILE_SIZE;
+    let center = Vec2::splat(-TILE_SIZE / 2.0);
+    for (pad, color, z) in [(FRAME_WIDTH, FRAME_OUTER, -0.06), (3.0, FRAME_INNER, -0.03)] {
+        commands.spawn(SpriteBundle {
+            sprite: Sprite { color, custom_size: Some(board + Vec2::splat(pad * 2.0)), ..default() },
+            transform: Transform::from_xyz(center.x, center.y, z),
+            ..default()
+        });
+    }
 
     for (y, row) in tile_types.iter().enumerate() {
         for (x, &tile_type) in row.iter().enumerate() {

@@ -1,265 +1,214 @@
 use bevy::prelude::*;
-use bevy::ecs::system::ParamSet;
+use crate::art::palette::{self, *};
+use crate::art::UiAssets;
 use crate::components::*;
 use crate::data_loader::PartCatalog;
-use crate::resources::{FishDex, GameState, WorldSeed, SelectedUncle};
+use crate::resources::{DayNightCycle, FishDex, GameState, WorldSeed, SelectedUncle};
 
-/// Updates all UI text displays based on current game state
+/// Top bar numbers, seed and cooldown line.
 pub fn update_ui_system(
     game_state: Res<GameState>,
     world_seed: Res<WorldSeed>,
-    mut fish_text_q: Query<&mut Text, (With<FishCountText>, Without<GoldCountText>, Without<MultiplierText>, Without<SeedText>, Without<CooldownText>, Without<CatchValueText>)>,
-    mut gold_text_q: Query<&mut Text, (With<GoldCountText>, Without<FishCountText>, Without<MultiplierText>, Without<SeedText>, Without<CooldownText>, Without<CatchValueText>)>,
-    mut mult_text_q: Query<&mut Text, (With<MultiplierText>, Without<FishCountText>, Without<GoldCountText>, Without<SeedText>, Without<CooldownText>, Without<CatchValueText>)>,
-    mut seed_text_q: Query<&mut Text, (With<SeedText>, Without<FishCountText>, Without<GoldCountText>, Without<MultiplierText>, Without<CooldownText>, Without<CatchValueText>)>,
-    mut cooldown_text_q: Query<&mut Text, (With<CooldownText>, Without<FishCountText>, Without<GoldCountText>, Without<MultiplierText>, Without<SeedText>, Without<CatchValueText>)>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<FishCountText>>,
+        Query<&mut Text, With<GoldCountText>>,
+        Query<&mut Text, With<MultiplierText>>,
+        Query<&mut Text, With<SeedText>>,
+        Query<&mut Text, With<CooldownText>>,
+    )>,
 ) {
-    // Update fish count
-    if let Ok(mut text) = fish_text_q.get_single_mut() {
-        text.sections[0].value = format!("{}", game_state.fish_count);
+    if let Ok(mut t) = texts.p0().get_single_mut() {
+        t.sections[0].value = game_state.fish_count.to_string();
     }
-
-    // Update gold count
-    if let Ok(mut text) = gold_text_q.get_single_mut() {
-        text.sections[0].value = format!("{}", game_state.gold);
+    if let Ok(mut t) = texts.p1().get_single_mut() {
+        t.sections[0].value = game_state.gold.to_string();
     }
-
-    // Update multiplier
-    if let Ok(mut text) = mult_text_q.get_single_mut() {
-        text.sections[0].value = format!("{:.1}x", game_state.multiplier);
+    if let Ok(mut t) = texts.p2().get_single_mut() {
+        t.sections[0].value = format!("{:.1}x", game_state.multiplier);
     }
-
-    // Update seed
-    if let Ok(mut text) = seed_text_q.get_single_mut() {
-        text.sections[0].value = format!("Seed: {}", world_seed.seed);
+    if let Ok(mut t) = texts.p3().get_single_mut() {
+        t.sections[0].value = format!("SEED {}", world_seed.seed);
     }
-
-    // Update cooldown display
-    if let Ok(mut text) = cooldown_text_q.get_single_mut() {
+    if let Ok(mut t) = texts.p4().get_single_mut() {
         if game_state.cash_out_cooldown > 0.0 {
-            text.sections[0].value = format!("Cooldown: {:.0}s", game_state.cash_out_cooldown);
-            text.sections[0].style.color = Color::srgb(0.9, 0.4, 0.4);
+            t.sections[0].value = format!("COOLDOWN {:.0}s", game_state.cash_out_cooldown.ceil());
+            t.sections[0].style.color = ALERT;
         } else {
-            text.sections[0].value = "Ready!".to_string();
-            text.sections[0].style.color = Color::srgb(0.13, 0.77, 0.37);
+            t.sections[0].value = "READY".to_string();
+            t.sections[0].style.color = GOOD;
         }
     }
 }
 
-/// Updates basket value display for selected uncle
+/// Basket value of the selected uncle, after the multiplier.
 pub fn update_basket_value_display(
     uncles_q: Query<&Uncle, With<SelectedUncleMarker>>,
     mut value_text_q: Query<&mut Text, With<CatchValueText>>,
     game_state: Res<GameState>,
 ) {
-    if let Ok(mut text) = value_text_q.get_single_mut() {
-        if let Ok(uncle) = uncles_q.get_single() {
-            // Show selected uncle's basket value
+    let Ok(mut text) = value_text_q.get_single_mut() else { return };
+    text.sections[0].value = match uncles_q.get_single() {
+        Ok(uncle) => {
             let total = uncle.basket.total_value();
             let with_mult = (total as f32 * game_state.multiplier) as u32;
-            text.sections[0].value = format!("{}g", with_mult);
-        } else {
-            // No uncle selected
-            text.sections[0].value = "Select uncle".to_string();
+            format!("{total}g x {:.1} = {with_mult}g", game_state.multiplier)
         }
-    }
+        Err(_) => "—".to_string(),
+    };
 }
 
-/// Updates basket display showing fish in selected uncle's basket
+fn ui_text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Color) -> TextBundle {
+    TextBundle::from_section(value, TextStyle { font: font.clone(), font_size: size, color })
+}
+
+/// Escape chance per second, scaled to fill the risk bar. 0.3/s or more reads as full.
+fn risk_fraction(fish: &Fish) -> f32 {
+    (fish.calculate_escape_chance() / 0.3).clamp(0.04, 1.0)
+}
+
+/// Rebuilds the fish cards for the selected uncle whenever their basket changes.
 pub fn update_basket_display(
-    uncles_q: Query<&Uncle, (With<SelectedUncleMarker>, Changed<Uncle>)>,
+    uncles_q: Query<&Uncle, With<SelectedUncleMarker>>,
+    changed_q: Query<(), (With<SelectedUncleMarker>, Changed<Uncle>)>,
+    removed: RemovedComponents<SelectedUncleMarker>,
+    ui: Res<UiAssets>,
     mut commands: Commands,
     basket_container: Query<Entity, With<UncleBasketDisplay>>,
     existing_entries: Query<Entity, With<FishFeedEntry>>,
+    mut title_q: Query<&mut Text, With<BasketTitleText>>,
+    mut initialized: Local<bool>,
 ) {
-    // Only update if selection changed or uncle basket changed
-    let uncle = match uncles_q.get_single() {
-        Ok(u) => u,
-        Err(_) => {
-            // No uncle selected - clear display
-            let container = match basket_container.get_single() {
-                Ok(entity) => entity,
-                Err(_) => return,
-            };
-
-            for entry in existing_entries.iter() {
-                commands.entity(entry).despawn_recursive();
-            }
-
-            // Show instruction message
-            commands.entity(container).with_children(|parent| {
-                parent.spawn((
-                    TextBundle::from_section(
-                        "Right-click an uncle\nto view their basket",
-                        TextStyle {
-                            font_size: 13.0,
-                            color: Color::srgb(0.6, 0.65, 0.7),
-                            ..default()
-                        },
-                    ),
-                    FishFeedEntry,
-                ));
-            });
-            return;
-        }
-    };
-
-    let container = match basket_container.get_single() {
-        Ok(entity) => entity,
-        Err(_) => return,
-    };
-
-    // Clear existing entries
+    let selection_lost = !removed.is_empty() && uncles_q.is_empty();
+    if changed_q.is_empty() && !selection_lost && *initialized {
+        return;
+    }
+    *initialized = true;
+    let Ok(container) = basket_container.get_single() else { return };
     for entry in existing_entries.iter() {
         commands.entity(entry).despawn_recursive();
     }
 
-    // Show uncle info header
-    commands.entity(container).with_children(|parent| {
-        parent.spawn((
-            NodeBundle {
-                style: Style {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(5.0)),
-                    row_gap: Val::Px(3.0),
-                    margin: UiRect::bottom(Val::Px(10.0)),
-                    ..default()
-                },
-                background_color: uncle.uncle_type.color().with_alpha(0.3).into(),
-                ..default()
-            },
-            FishFeedEntry,
-        ))
-        .with_children(|header| {
-            header.spawn(TextBundle::from_section(
-                format!("{} {}", uncle.uncle_type.emoji(), uncle.uncle_type.name()),
-                TextStyle {
-                    font_size: 14.0,
-                    color: Color::srgb(0.945, 0.961, 0.973),
-                    ..default()
-                },
-            ));
-            header.spawn(TextBundle::from_section(
-                format!(
-                    "Basket: {}/{} fish",
-                    uncle.basket.fish.len(),
-                    uncle.basket.capacity
-                ),
-                TextStyle {
-                    font_size: 12.0,
-                    color: if uncle.basket.is_full() {
-                        Color::srgb(0.9, 0.4, 0.4)
-                    } else {
-                        Color::srgb(0.984, 0.749, 0.141)
-                    },
-                    ..default()
-                },
-            ));
-        });
-    });
-
-    // Show fish in basket
-    if uncle.basket.fish.is_empty() {
+    let Ok(uncle) = uncles_q.get_single() else {
+        if let Ok(mut title) = title_q.get_single_mut() {
+            title.sections[0].value = "BASKET".to_string();
+            title.sections[0].style.color = TEXT_MUTED;
+        }
         commands.entity(container).with_children(|parent| {
             parent.spawn((
-                TextBundle::from_section(
-                    "No fish yet...",
-                    TextStyle {
-                        font_size: 12.0,
-                        color: Color::srgb(0.6, 0.65, 0.7),
-                        ..default()
-                    },
-                ),
+                ui_text("Click an uncle on the map\nto open their basket.", &ui.body, 12.0, TEXT_MUTED),
                 FishFeedEntry,
             ));
         });
-    } else {
-        for fish in uncle.basket.fish.iter() {
-            commands.entity(container).with_children(|parent| {
-                parent.spawn((
+        return;
+    };
+
+    if let Ok(mut title) = title_q.get_single_mut() {
+        title.sections[0].value = format!(
+            "{} {}/{}",
+            uncle.uncle_type.name().trim_end_matches(" Uncle").to_uppercase(),
+            uncle.basket.fish.len(),
+            uncle.basket.capacity
+        );
+        title.sections[0].style.color = if uncle.basket.is_full() { ALERT } else { TEXT_MUTED };
+    }
+
+    if uncle.basket.fish.is_empty() {
+        commands.entity(container).with_children(|parent| {
+            parent.spawn((ui_text("Nothing biting yet...", &ui.body, 12.0, TEXT_MUTED), FishFeedEntry));
+        });
+        return;
+    }
+
+    for fish in uncle.basket.fish.iter() {
+        let rarity = fish.rarity.color();
+        commands.entity(container).with_children(|parent| {
+            parent
+                .spawn((
                     NodeBundle {
                         style: Style {
-                            width: Val::Percent(100.0),
-                            flex_direction: FlexDirection::Column,
-                            padding: UiRect::all(Val::Px(5.0)),
-                            row_gap: Val::Px(2.0),
+                            min_height: Val::Px(58.0),
+                            column_gap: Val::Px(10.0),
+                            padding: UiRect::new(Val::Px(0.0), Val::Px(10.0), Val::Px(7.0), Val::Px(7.0)),
+                            border: UiRect::all(Val::Px(1.0)),
                             ..default()
                         },
-                        background_color: Color::srgba(0.118, 0.161, 0.231, 0.6).into(),
+                        background_color: RAISED.into(),
+                        border_color: BORDER.into(),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
                         ..default()
                     },
                     FishFeedEntry,
                 ))
-                .with_children(|entry| {
-                    // Fish name
-                    entry.spawn(TextBundle::from_section(
-                        &fish.name,
-                        TextStyle {
-                            font_size: 12.0,
-                            color: Color::srgb(0.945, 0.961, 0.973),
-                            ..default()
-                        },
-                    ));
-
-                    // Rarity, value, and phase
-                    entry.spawn(NodeBundle {
+                .with_children(|card| {
+                    // Rarity stripe
+                    card.spawn(NodeBundle {
+                        style: Style { width: Val::Px(6.0), ..default() },
+                        background_color: rarity.into(),
+                        border_radius: BorderRadius::left(Val::Px(9.0)),
+                        ..default()
+                    });
+                    card.spawn(NodeBundle {
                         style: Style {
-                            justify_content: JustifyContent::SpaceBetween,
+                            flex_grow: 1.0,
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(3.0),
                             ..default()
                         },
                         ..default()
                     })
-                    .with_children(|row| {
-                        row.spawn(TextBundle::from_section(
-                            format!("{} • {}s", fish.rarity.name(), fish.time_alive as u32),
-                            TextStyle {
-                                font_size: 10.0,
-                                color: fish.rarity.color(),
+                    .with_children(|col| {
+                        col.spawn(ui_text(fish.name.clone(), &ui.body_bold, 12.0, TEXT_MAIN));
+                        col.spawn(NodeBundle {
+                            style: Style { justify_content: JustifyContent::SpaceBetween, ..default() },
+                            ..default()
+                        })
+                        .with_children(|row| {
+                            let tier = if fish.synergy {
+                                format!("{} · set", fish.rarity.name())
+                            } else {
+                                fish.rarity.name().to_string()
+                            };
+                            row.spawn(ui_text(tier, &ui.body, 10.0, rarity));
+                            row.spawn(ui_text(format!("{}g", fish.value), &ui.display, 16.0, GOLD));
+                        });
+                        // Escape risk bar
+                        col.spawn(NodeBundle {
+                            style: Style { height: Val::Px(5.0), ..default() },
+                            background_color: BG.into(),
+                            border_radius: BorderRadius::all(Val::Px(3.0)),
+                            ..default()
+                        })
+                        .with_children(|bar| {
+                            bar.spawn(NodeBundle {
+                                style: Style { width: Val::Percent(risk_fraction(fish) * 100.0), ..default() },
+                                background_color: ALERT.into(),
+                                border_radius: BorderRadius::all(Val::Px(3.0)),
                                 ..default()
-                            },
-                        ));
-                        row.spawn(TextBundle::from_section(
-                            format!("{}g", fish.value),
-                            TextStyle {
-                                font_size: 11.0,
-                                color: Color::srgb(0.984, 0.749, 0.141),
-                                ..default()
-                            },
-                        ));
+                            });
+                        });
                     });
                 });
-            });
+        });
+    }
+}
+
+/// Click a card to choose which uncle to hire.
+pub fn handle_uncle_selection(
+    interaction_q: Query<(&Interaction, &UncleSelectButton), Changed<Interaction>>,
+    mut selected_uncle: ResMut<SelectedUncle>,
+) {
+    for (interaction, button) in interaction_q.iter() {
+        if *interaction == Interaction::Pressed {
+            selected_uncle.uncle_type = button.uncle_type;
         }
     }
 }
 
-/// Handles uncle type selection button clicks with visual feedback
-pub fn handle_uncle_selection(
-    interaction_q: Query<(&Interaction, &UncleSelectButton), Changed<Interaction>>,
-    mut button_query: ParamSet<(
-        Query<(&UncleSelectButton, &mut BorderColor)>,
-    )>,
-    mut selected_uncle: ResMut<SelectedUncle>,
-) {
-    // Check for interactions first
-    let mut selected_type: Option<UncleType> = None;
-    for (interaction, button) in interaction_q.iter() {
-        if *interaction == Interaction::Pressed {
-            selected_type = Some(button.uncle_type);
-            selected_uncle.uncle_type = button.uncle_type;
-            break;
-        }
-    }
-
-    // Update borders if selection changed
-    if let Some(selected) = selected_type {
-        for (button, mut border) in button_query.p0().iter_mut() {
-            if button.uncle_type == selected {
-                *border = Color::srgb(0.13, 0.77, 0.37).into();
-            } else {
-                *border = Color::NONE.into();
-            }
+/// Keys 1-3 choose which uncle to hire.
+pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected_uncle: ResMut<SelectedUncle>) {
+    for uncle in UncleType::ALL {
+        if keyboard.just_pressed(uncle.hotkey()) {
+            selected_uncle.uncle_type = uncle;
         }
     }
 }
@@ -329,86 +278,54 @@ pub fn handle_cash_out_all_button(
     }
 }
 
-/// Visual feedback for cash out button hover
+fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -> (Color, Color) {
+    if !ready {
+        return (RAISED, BORDER);
+    }
+    let fill = match interaction {
+        Interaction::Pressed => palette::color(base).darker(0.08),
+        Interaction::Hovered => palette::color(light),
+        Interaction::None => palette::color(base),
+    };
+    (fill, palette::color(light))
+}
+
+/// Cash-out buttons: colored when ready, grayed out during the cooldown.
 pub fn cash_out_button_visual(
-    mut interaction_q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<CashOutButton>)>,
     game_state: Res<GameState>,
+    day_night: Res<DayNightCycle>,
+    mut buttons: ParamSet<(
+        Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutButton>>,
+        Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutAllButton>>,
+    )>,
 ) {
-    for (interaction, mut color) in interaction_q.iter_mut() {
-        let can_cash_out = game_state.cash_out_cooldown <= 0.0;
-        
-        match *interaction {
-            Interaction::Pressed => {
-                if can_cash_out {
-                    *color = Color::srgb(0.10, 0.60, 0.30).into();
-                }
-            }
-            Interaction::Hovered => {
-                if can_cash_out {
-                    *color = Color::srgb(0.15, 0.85, 0.42).into();
-                } else {
-                    *color = Color::srgb(0.5, 0.5, 0.5).into();
-                }
-            }
-            Interaction::None => {
-                if can_cash_out {
-                    *color = Color::srgb(0.13, 0.77, 0.37).into();
-                } else {
-                    *color = Color::srgb(0.4, 0.4, 0.4).into();
-                }
-            }
-        }
+    let ready = game_state.cash_out_cooldown <= 0.0 && day_night.cashouts_remaining > 0;
+    for (interaction, mut bg, mut border) in buttons.p0().iter_mut() {
+        let (f, b) = button_colors(ready, *interaction, GRASS[1], GRASS[3]);
+        *bg = f.into();
+        *border = b.into();
+    }
+    for (interaction, mut bg, mut border) in buttons.p1().iter_mut() {
+        let (f, b) = button_colors(ready, *interaction, SHALLOW[0], SHALLOW[2]);
+        *bg = f.into();
+        *border = b.into();
     }
 }
 
-/// Visual feedback for cash out ALL button hover
-pub fn cash_out_all_button_visual(
-    mut interaction_q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<CashOutAllButton>)>,
-    game_state: Res<GameState>,
-) {
-    for (interaction, mut color) in interaction_q.iter_mut() {
-        let can_cash_out = game_state.cash_out_cooldown <= 0.0;
-        
-        match *interaction {
-            Interaction::Pressed => {
-                if can_cash_out {
-                    *color = Color::srgb(0.20, 0.50, 0.65).into();
-                }
-            }
-            Interaction::Hovered => {
-                if can_cash_out {
-                    *color = Color::srgb(0.30, 0.65, 0.85).into();
-                } else {
-                    *color = Color::srgb(0.5, 0.5, 0.5).into();
-                }
-            }
-            Interaction::None => {
-                if can_cash_out {
-                    *color = Color::srgb(0.247, 0.596, 0.757).into();
-                } else {
-                    *color = Color::srgb(0.4, 0.4, 0.4).into();
-                }
-            }
-        }
-    }
-}
-
-/// Visual feedback for uncle selection buttons
+/// Hire cards: saffron border on the selected uncle, lighter on hover.
 pub fn uncle_button_visual(
-    mut interaction_q: Query<(&Interaction, &mut BackgroundColor, &UncleSelectButton), Changed<Interaction>>,
+    selected: Res<SelectedUncle>,
+    mut cards: Query<(&Interaction, &UncleSelectButton, &mut BackgroundColor, &mut BorderColor)>,
 ) {
-    for (interaction, mut color, _button) in interaction_q.iter_mut() {
-        match *interaction {
-            Interaction::Pressed => {
-                *color = Color::srgba(0.15, 0.20, 0.28, 0.9).into();
-            }
-            Interaction::Hovered => {
-                *color = Color::srgba(0.14, 0.19, 0.27, 0.9).into();
-            }
-            Interaction::None => {
-                *color = Color::srgba(0.118, 0.161, 0.231, 0.8).into();
-            }
+    for (interaction, card, mut bg, mut border) in cards.iter_mut() {
+        let is_selected = card.uncle_type == selected.uncle_type;
+        *border = if is_selected { GOLD } else { BORDER }.into();
+        *bg = match (interaction, is_selected) {
+            (Interaction::Hovered | Interaction::Pressed, _) => RAISED,
+            (_, true) => RAISED,
+            _ => PANEL,
         }
+        .into();
     }
 }
 
@@ -441,7 +358,7 @@ pub fn handle_new_world(
     }
 }
 
-/// FishDex progress line in the right sidebar.
+/// FishDex progress in the right panel.
 pub fn update_fishdex_display(
     fishdex: Res<FishDex>,
     catalog: Res<PartCatalog>,
@@ -456,7 +373,7 @@ pub fn update_fishdex_display(
         None => "none yet".to_string(),
     };
     text.sections[0].value = format!(
-        "FishDex: {} / {}\nBest: {}",
+        "{} / {} combos discovered\nBest: {}",
         fishdex.discovered_signatures.len(),
         catalog.combination_count(),
         best,

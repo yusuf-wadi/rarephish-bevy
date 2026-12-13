@@ -1,75 +1,45 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use crate::components::{Tile, TileType, Uncle, UncleType, UncleBasket, SelectedUncleMarker};
+use crate::art::UiAssets;
 use crate::constants::*;
 use crate::resources::{GameState, SelectedUncle};
 
-/// Spawns an uncle entity at a given position with sprite support
+/// Uncle sprite size on the board (20 x 24 px art at 2x).
+const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(40.0, 48.0);
+/// Lift the sprite so the bucket sits on the tile and the hat pokes above it.
+const UNCLE_DRAW_LIFT: f32 = 6.0;
+
+/// Spawns an uncle entity on a tile, drawn with its pixel-art sprite.
 fn spawn_uncle(
     commands: &mut Commands,
-    asset_server: &Res<AssetServer>,
+    ui: &UiAssets,
     uncle_type: UncleType,
     world_x: f32,
     world_y: f32,
     tile_x: usize,
     tile_y: usize,
 ) {
-    let speed_ms = uncle_type.speed_ms();
-    let basket_capacity = uncle_type.basket_capacity();
-
     let uncle = Uncle {
         uncle_type,
         x: tile_x,
         y: tile_y,
         fishing_timer: Timer::from_seconds(
-            speed_ms as f32 / 1000.0,
+            uncle_type.speed_ms() as f32 / 1000.0,
             TimerMode::Repeating,
         ),
-        basket: UncleBasket::new(basket_capacity),
+        basket: UncleBasket::new(uncle_type.basket_capacity()),
     };
 
-    if let Some(asset_path) = uncle_type.asset_path() {
-        commands.spawn((
-            uncle,
-            SpriteBundle {
-                texture: asset_server.load(asset_path),
-                transform: Transform::from_xyz(world_x, world_y, 2.0),
-                sprite: Sprite {
-                    custom_size: Some(Vec2::new(UNCLE_SPRITE_SIZE, UNCLE_SPRITE_SIZE)),
-                    ..default()
-                },
-                ..default()
-            },
-        ));
-    } else {
-        let uncle_entity = commands.spawn((
-            uncle,
-            SpriteBundle {
-                sprite: Sprite {
-                    color: uncle_type.color(),
-                    custom_size: Some(Vec2::new(UNCLE_SPRITE_SIZE, UNCLE_SPRITE_SIZE)),
-                    ..default()
-                },
-                transform: Transform::from_xyz(world_x, world_y, 2.0),
-                ..default()
-            },
-        )).id();
-
-        commands.entity(uncle_entity).with_children(|parent| {
-            parent.spawn(Text2dBundle {
-                text: Text::from_section(
-                    uncle_type.letter(),
-                    TextStyle {
-                        font_size: 24.0,
-                        color: Color::srgb(0.1, 0.1, 0.15),
-                        ..default()
-                    },
-                ),
-                transform: Transform::from_xyz(0.0, 0.0, 0.1),
-                ..default()
-            });
-        });
-    }
+    commands.spawn((
+        uncle,
+        SpriteBundle {
+            texture: ui.uncle(uncle_type),
+            transform: Transform::from_xyz(world_x, world_y + UNCLE_DRAW_LIFT, 2.0),
+            sprite: Sprite { custom_size: Some(UNCLE_DRAW_SIZE), ..default() },
+            ..default()
+        },
+    ));
 }
 
 fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
@@ -87,7 +57,7 @@ pub fn handle_uncle_placement(
     tiles_q: Query<(&Tile, &Transform)>,
     uncles_q: Query<(Entity, &Uncle, &Transform), Without<Tile>>,
     mut commands: Commands,
-    asset_server: Res<AssetServer>,
+    ui: Res<UiAssets>,
     mut game_state: ResMut<GameState>,
     selected_uncle: Res<SelectedUncle>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
@@ -137,7 +107,7 @@ pub fn handle_uncle_placement(
         game_state.gold -= cost;
         spawn_uncle(
             &mut commands,
-            &asset_server,
+            &ui,
             selected_uncle.uncle_type,
             tile_transform.translation.x,
             tile_transform.translation.y,

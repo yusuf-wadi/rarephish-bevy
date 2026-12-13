@@ -79,14 +79,15 @@ impl DayNightCycle {
 
     /// Returns color for current time of day
     pub fn time_of_day_color(&self) -> Color {
-        if self.day_progress < 0.25 {       // Night
-            Color::srgb(0.4, 0.5, 0.8)
-        } else if self.day_progress < 0.5 {  // Morning
-            Color::srgb(1.0, 0.8, 0.4)
-        } else if self.day_progress < 0.75 { // Afternoon
-            Color::srgb(1.0, 0.95, 0.5)
-        } else {                             // Evening
-            Color::srgb(0.9, 0.6, 0.4)
+        use crate::art::palette::*;
+        if self.day_progress < 0.25 {
+            color(SHALLOW[2])          // Night
+        } else if self.day_progress < 0.5 {
+            color(SAFFRON)             // Morning
+        } else if self.day_progress < 0.75 {
+            color(SAND[3])             // Afternoon
+        } else {
+            color(EMBER)               // Evening
         }
     }
 
