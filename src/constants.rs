@@ -20,10 +20,21 @@ pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equival
 pub const STARTING_CASHOUTS_PER_DAY: u32 = 1;      // Begin with only 1 cash-out per day
 pub const CASH_OUT_COOLDOWN: f32 = 5.0;            // 5 second cooldown between cashouts (prevents spam)
 
-// Fish rarity probabilities (before bonuses)
-pub const RARE_CHANCE: f32 = 0.05;      // 5%
-pub const UNCOMMON_CHANCE: f32 = 0.20;  // 20%
-// Common is remainder: 75%
+// === Modular fish ===
+// Part tables live in assets/data/fish_parts.ron.
+/// Gold value of a fish whose part multipliers are all 1.0.
+pub const FISH_BASE_VALUE: f32 = 3.0;
+/// Value multiplier when 3+ parts share a non-Standard lore tag.
+pub const SYNERGY_VALUE_MULT: f32 = 2.0;
+/// Each point of luck scales a part's weight by (1 + luck * rarity_points / LUCK_POINT_SCALE).
+pub const LUCK_POINT_SCALE: f32 = 5.0;
+pub const JAPANESE_PART_LUCK: f32 = 0.5;
+
+// Rarity tier thresholds (summed rarity points of the 4 parts)
+pub const UNCOMMON_MIN_POINTS: u32 = 15;
+pub const RARE_MIN_POINTS: u32 = 29;
+pub const ELITE_MIN_POINTS: u32 = 45;
+pub const SOVEREIGN_MIN_POINTS: u32 = 60;
 
 // === Fish Escape Physics Model ===
 // Based on biased random walk research for fish flopping mechanics
@@ -48,25 +59,13 @@ pub const MIN_ESCAPE_CHANCE: f32 = 0.001;        // Never goes below 0.1%
 pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.6;    // 60% of base
 pub const UNCOMMON_ESCAPE_MULTIPLIER: f32 = 1.0;  // 100% of base  
 pub const RARE_ESCAPE_MULTIPLIER: f32 = 1.4;      // 140% of base (more vigorous)
+pub const ELITE_ESCAPE_MULTIPLIER: f32 = 1.7;
+pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 2.0;
 
 // Uncle retention abilities (reduce escape chance)
 pub const MONGOLIAN_RETENTION: f32 = 1.0;  // No bonus (base)
 pub const SOMALI_RETENTION: f32 = 0.9;     // 10% better retention (faster response)
 pub const JAPANESE_RETENTION: f32 = 1.1;   // 10% worse (focused on rarity, not retention)
-
-// Fish value ranges
-pub const COMMON_VALUE_MIN: u32 = 1;
-pub const COMMON_VALUE_MAX: u32 = 8;
-pub const UNCOMMON_VALUE_MIN: u32 = 10;
-pub const UNCOMMON_VALUE_MAX: u32 = 24;
-pub const RARE_VALUE_MIN: u32 = 30;
-pub const RARE_VALUE_MAX: u32 = 100;
-
-// Fish generation
-pub const FISH_COLORS: &[&str] = &["Blue", "Red", "Green", "Yellow", "Purple", "Orange", "Pink", "Teal"];
-pub const FISH_PATTERNS: &[&str] = &["Striped", "Spotted", "Solid", "Marbled", "Gradient"];
-pub const FISH_SIZES: &[&str] = &["Tiny", "Small", "Medium", "Large", "Huge"];
-pub const FISH_SHAPES: &[&str] = &["Slim", "Round", "Flat", "Long", "Bulky"];
 
 // Uncle costs
 pub const MONGOLIAN_COST: u32 = 50;

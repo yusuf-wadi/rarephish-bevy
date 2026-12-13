@@ -346,6 +346,23 @@ pub fn setup_ui(mut commands: Commands) {
                     ..default()
                 });
 
+                // FishDex progress
+                sidebar.spawn((
+                    TextBundle::from_section(
+                        "FishDex: 0\nBest: none yet",
+                        TextStyle {
+                            font_size: 13.0,
+                            color: Color::srgb(0.796, 0.835, 0.882),
+                            ..default()
+                        },
+                    )
+                    .with_style(Style {
+                        margin: UiRect::bottom(Val::Px(10.0)),
+                        ..default()
+                    }),
+                    FishDexText,
+                ));
+
                 // Cash out section
                 sidebar.spawn(NodeBundle {
                     style: Style {

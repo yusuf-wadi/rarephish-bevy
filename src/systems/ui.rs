@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use bevy::ecs::system::ParamSet;
 use crate::components::*;
-use crate::resources::{GameState, WorldSeed, SelectedUncle};
+use crate::data_loader::PartCatalog;
+use crate::resources::{FishDex, GameState, WorldSeed, SelectedUncle};
 
 /// Updates all UI text displays based on current game state
 pub fn update_ui_system(
@@ -417,6 +418,7 @@ pub fn handle_new_world(
     mut commands: Commands,
     mut world_seed: ResMut<WorldSeed>,
     mut game_state: ResMut<GameState>,
+    mut fishdex: ResMut<FishDex>,
     tiles_q: Query<Entity, With<Tile>>,
     uncles_q: Query<Entity, With<Uncle>>,
 ) {
@@ -424,6 +426,7 @@ pub fn handle_new_world(
         if *interaction == Interaction::Pressed {
             world_seed.new_seed();
             game_state.fish_count = 0;
+            *fishdex = FishDex::default();
             game_state.gold = 100;
             game_state.multiplier = 1.0;
             game_state.cash_out_cooldown = 0.0;
@@ -436,4 +439,26 @@ pub fn handle_new_world(
             }
         }
     }
+}
+
+/// FishDex progress line in the right sidebar.
+pub fn update_fishdex_display(
+    fishdex: Res<FishDex>,
+    catalog: Res<PartCatalog>,
+    mut text_q: Query<&mut Text, With<FishDexText>>,
+) {
+    if !fishdex.is_changed() {
+        return;
+    }
+    let Ok(mut text) = text_q.get_single_mut() else { return };
+    let best = match &fishdex.best_catch {
+        Some((name, value)) => format!("{name} ({value}g)"),
+        None => "none yet".to_string(),
+    };
+    text.sections[0].value = format!(
+        "FishDex: {} / {}\nBest: {}",
+        fishdex.discovered_signatures.len(),
+        catalog.combination_count(),
+        best,
+    );
 }

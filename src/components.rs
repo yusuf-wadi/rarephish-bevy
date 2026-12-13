@@ -83,7 +83,7 @@ impl UncleBasket {
 #[derive(Component)]
 pub struct SelectedUncleMarker;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UncleType {
     Mongolian,  // Basic: 2s, 50g, best retention, small basket
     Somali,     // Fast: 1.5s, 150g, good retention, medium basket
@@ -173,9 +173,10 @@ impl UncleType {
         }
     }
 
-    pub fn rare_bonus(&self) -> f32 {
+    /// Luck added to part rolls: favours parts with more rarity points.
+    pub fn part_luck(&self) -> f32 {
         match self {
-            UncleType::Japanese => 0.05,
+            UncleType::Japanese => constants::JAPANESE_PART_LUCK,
             _ => 0.0,
         }
     }
@@ -189,15 +190,63 @@ impl UncleType {
     }
 }
 
-/// Component for fish entities with escape physics
-#[derive(Clone)]
+/// A fish sitting in an uncle's basket. Built from four rolled parts
+/// (see `assets/data/fish_parts.ron` and `gameplay::fishing::roll_modular_fish`).
+#[derive(Clone, Debug)]
 pub struct Fish {
     pub name: String,
+    /// Part ids joined as `aura:tech_mod:species:tail`. Unique per combination; FishDex key.
+    pub signature: String,
+    pub parts: FishParts,
     pub rarity: FishRarity,
     pub value: u32,
+    /// True when 3+ parts share a non-Standard lore tag (2x value).
+    pub synergy: bool,
     pub time_alive: f32,
     pub failed_escape_attempts: u32,
     pub caught_by_uncle: UncleType,
+}
+
+/// The four rolled parts of a fish.
+#[derive(Clone, Debug)]
+pub struct FishParts {
+    pub aura: FishPart,
+    pub tech_mod: FishPart,
+    pub species: FishPart,
+    pub tail: FishPart,
+}
+
+impl FishParts {
+    pub fn iter(&self) -> impl Iterator<Item = &FishPart> {
+        [&self.aura, &self.tech_mod, &self.species, &self.tail].into_iter()
+    }
+
+    /// Summed part escape deltas, turned into a multiplier on escape chance.
+    pub fn escape_multiplier(&self) -> f32 {
+        (1.0 + self.iter().map(|p| p.escape_delta).sum::<f32>()).clamp(0.5, 2.0)
+    }
+}
+
+/// One option for one slot of a fish, loaded from data.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct FishPart {
+    pub id: String,
+    /// Shown in the fish's name. Empty means "leave this part out of the name".
+    pub name: String,
+    pub weight: u32,
+    pub rarity_points: u32,
+    pub value_mult: f32,
+    pub escape_delta: f32,
+    pub tag: LoreTag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
+pub enum LoreTag {
+    Standard,
+    Caspian,
+    FiveG,
+    UncleBlessed,
+    HollowEarth,
 }
 
 impl Fish {
@@ -220,16 +269,12 @@ impl Fish {
             MetabolicPhase::Fatigue => FATIGUE_ESCAPE_BASE,
         };
 
-        let rarity_mult = match self.rarity {
-            FishRarity::Common => COMMON_ESCAPE_MULTIPLIER,
-            FishRarity::Uncommon => UNCOMMON_ESCAPE_MULTIPLIER,
-            FishRarity::Rare => RARE_ESCAPE_MULTIPLIER,
-        };
-
+        let rarity_mult = self.rarity.escape_multiplier();
+        let parts_mult = self.parts.escape_multiplier();
         let uncle_mult = self.caught_by_uncle.retention_multiplier();
         let failed_reduction = self.failed_escape_attempts as f32 * ESCAPE_REDUCTION_PER_FAIL;
 
-        (phase_base * rarity_mult * uncle_mult - failed_reduction)
+        (phase_base * rarity_mult * parts_mult * uncle_mult - failed_reduction)
             .max(MIN_ESCAPE_CHANCE)
     }
 }
@@ -241,19 +286,35 @@ pub enum MetabolicPhase {
     Fatigue,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FishRarity {
     Common,
     Uncommon,
     Rare,
+    CaspianElite,
+    AzerbaijanSovereign,
 }
 
 impl FishRarity {
+    /// Tier from the summed rarity points of a fish's four parts.
+    pub fn from_points(points: u32) -> Self {
+        use crate::constants::*;
+        match points {
+            p if p >= SOVEREIGN_MIN_POINTS => FishRarity::AzerbaijanSovereign,
+            p if p >= ELITE_MIN_POINTS => FishRarity::CaspianElite,
+            p if p >= RARE_MIN_POINTS => FishRarity::Rare,
+            p if p >= UNCOMMON_MIN_POINTS => FishRarity::Uncommon,
+            _ => FishRarity::Common,
+        }
+    }
+
     pub fn color(&self) -> Color {
         match self {
             FishRarity::Common => Color::srgb(0.58, 0.64, 0.72),
             FishRarity::Uncommon => Color::srgb(0.13, 0.77, 0.37),
             FishRarity::Rare => Color::srgb(0.66, 0.33, 0.97),
+            FishRarity::CaspianElite => Color::srgb(1.0, 0.55, 0.24),
+            FishRarity::AzerbaijanSovereign => Color::srgb(1.0, 0.84, 0.35),
         }
     }
 
@@ -262,6 +323,20 @@ impl FishRarity {
             FishRarity::Common => "Common",
             FishRarity::Uncommon => "Uncommon",
             FishRarity::Rare => "Rare",
+            FishRarity::CaspianElite => "Caspian Elite",
+            FishRarity::AzerbaijanSovereign => "Azerbaijan Sovereign",
+        }
+    }
+
+    /// Rarer fish are stronger and more desperate.
+    pub fn escape_multiplier(&self) -> f32 {
+        use crate::constants::*;
+        match self {
+            FishRarity::Common => COMMON_ESCAPE_MULTIPLIER,
+            FishRarity::Uncommon => UNCOMMON_ESCAPE_MULTIPLIER,
+            FishRarity::Rare => RARE_ESCAPE_MULTIPLIER,
+            FishRarity::CaspianElite => ELITE_ESCAPE_MULTIPLIER,
+            FishRarity::AzerbaijanSovereign => SOVEREIGN_ESCAPE_MULTIPLIER,
         }
     }
 }
@@ -284,6 +359,9 @@ pub struct CooldownText;
 
 #[derive(Component)]
 pub struct CatchValueText;
+
+#[derive(Component)]
+pub struct FishDexText;
 
 #[derive(Component)]
 pub struct CashOutButton;

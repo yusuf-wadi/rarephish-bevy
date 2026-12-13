@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use crate::components::UncleType;
+use std::collections::HashSet;
+use crate::components::{Fish, UncleType};
 use crate::constants::*;
 
 /// Global game state resource
@@ -137,5 +138,22 @@ impl Default for SelectedUncle {
         Self {
             uncle_type: UncleType::Mongolian,
         }
+    }
+}
+
+/// Every fish combination seen this run, plus the best single catch.
+#[derive(Resource, Default)]
+pub struct FishDex {
+    pub discovered_signatures: HashSet<String>,
+    pub best_catch: Option<(String, u32)>,
+}
+
+impl FishDex {
+    /// Logs a catch. Returns true the first time this combination is seen.
+    pub fn record(&mut self, fish: &Fish) -> bool {
+        if self.best_catch.as_ref().map_or(true, |(_, v)| fish.value > *v) {
+            self.best_catch = Some((fish.name.clone(), fish.value));
+        }
+        self.discovered_signatures.insert(fish.signature.clone())
     }
 }
