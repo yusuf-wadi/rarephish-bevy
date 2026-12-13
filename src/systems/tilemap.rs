@@ -4,44 +4,93 @@ use crate::components::{Tile, TileType};
 use crate::constants::*;
 use crate::resources::WorldSeed;
 
+const WATER_COLOR: Color = Color::srgb(0.047, 0.290, 0.431);
+/// Grassy green: where uncles can stand and fish.
+const COASTAL_LAND_COLOR: Color = Color::srgb(0.086, 0.639, 0.290);
+/// Warm steppe ochre: interior plots, reserved for future buildings.
+const INLAND_LAND_COLOR: Color = Color::srgb(0.722, 0.565, 0.267);
+
+/// 8-neighbour offsets used for coast detection.
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (-1, -1), (0, -1), (1, -1),
+    (-1, 0),           (1, 0),
+    (-1, 1),  (0, 1),  (1, 1),
+];
+
+pub fn tile_color(tile_type: TileType) -> Color {
+    match tile_type {
+        TileType::Water => WATER_COLOR,
+        TileType::CoastalLand => COASTAL_LAND_COLOR,
+        TileType::InlandLand => INLAND_LAND_COLOR,
+    }
+}
+
+/// First pass: decide Water vs land for every tile, row by row.
+/// The RNG is drawn once per tile in the same order as before, so a given seed
+/// still produces the same coastline.
+fn roll_water_grid(world_seed: &mut WorldSeed) -> Vec<Vec<bool>> {
+    let center_x = TILE_WIDTH as f32 / 2.0;
+    let center_y = TILE_HEIGHT as f32 / 2.0;
+
+    let mut is_water = vec![vec![false; TILE_WIDTH]; TILE_HEIGHT];
+    for (y, row) in is_water.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            let noise = world_seed.rng.gen::<f32>();
+            let dist_from_center = (
+                (x as f32 - center_x).powi(2) + (y as f32 - center_y).powi(2)
+            ).sqrt();
+            *cell = noise < WATER_THRESHOLD || dist_from_center < CENTER_WATER_RADIUS;
+        }
+    }
+    is_water
+}
+
+/// Second pass: split land into coastal (touches water) and inland.
+pub fn classify_tiles(is_water: &[Vec<bool>]) -> Vec<Vec<TileType>> {
+    let height = is_water.len() as i32;
+    is_water
+        .iter()
+        .enumerate()
+        .map(|(y, row)| {
+            let width = row.len() as i32;
+            row.iter()
+                .enumerate()
+                .map(|(x, &water)| {
+                    if water {
+                        return TileType::Water;
+                    }
+                    let touches_water = NEIGHBOURS.iter().any(|&(dx, dy)| {
+                        let nx = x as i32 + dx;
+                        let ny = y as i32 + dy;
+                        nx >= 0 && nx < width && ny >= 0 && ny < height
+                            && is_water[ny as usize][nx as usize]
+                    });
+                    if touches_water {
+                        TileType::CoastalLand
+                    } else {
+                        TileType::InlandLand
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
 pub fn generate_tilemap(
     mut commands: Commands,
     mut world_seed: ResMut<WorldSeed>,
 ) {
-    let center_x = TILE_WIDTH as f32 / 2.0;
-    let center_y = TILE_HEIGHT as f32 / 2.0;
+    let tile_types = classify_tiles(&roll_water_grid(&mut world_seed));
 
-    for y in 0..TILE_HEIGHT {
-        for x in 0..TILE_WIDTH {
-            // Use seeded RNG for deterministic generation
-            let noise = world_seed.rng.gen::<f32>();
-
-            // Calculate distance from center
-            let dist_from_center = (
-                (x as f32 - center_x).powi(2) + (y as f32 - center_y).powi(2)
-            ).sqrt();
-
-            // Determine tile type
-            let tile_type = if noise < WATER_THRESHOLD || dist_from_center < CENTER_WATER_RADIUS {
-                TileType::Water
-            } else {
-                TileType::Land
-            };
-
-            // Calculate world position
+    for (y, row) in tile_types.iter().enumerate() {
+        for (x, &tile_type) in row.iter().enumerate() {
             let world_x = (x as f32 - (TILE_WIDTH as f32 / 2.0)) * TILE_SIZE;
             let world_y = (y as f32 - (TILE_HEIGHT as f32 / 2.0)) * TILE_SIZE;
-
-            // Spawn tile entity
-            let color = match tile_type {
-                TileType::Water => Color::srgb(0.047, 0.290, 0.431),
-                TileType::Land => Color::srgb(0.086, 0.639, 0.290),
-            };
 
             commands.spawn((
                 SpriteBundle {
                     sprite: Sprite {
-                        color,
+                        color: tile_color(tile_type),
                         custom_size: Some(Vec2::new(TILE_SIZE - 1.0, TILE_SIZE - 1.0)),
                         ..default()
                     },
@@ -58,26 +107,43 @@ pub fn generate_tilemap(
     }
 }
 
-/// Check if a tile position is adjacent to water
-pub fn is_near_water(x: usize, y: usize, tiles: &Query<&Tile>) -> bool {
-    let directions = [
-        (-1i32, -1i32), (0, -1), (1, -1),
-        (-1, 0),                 (1, 0),
-        (-1, 1),        (0, 1),  (1, 1),
-    ];
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    for (dx, dy) in directions {
-        let check_x = x as i32 + dx;
-        let check_y = y as i32 + dy;
-
-        if check_x >= 0 && check_x < TILE_WIDTH as i32 && check_y >= 0 && check_y < TILE_HEIGHT as i32 {
-            for tile in tiles.iter() {
-                if tile.x == check_x as usize && tile.y == check_y as usize && tile.tile_type == TileType::Water {
-                    return true;
-                }
-            }
-        }
+    #[test]
+    fn land_next_to_water_is_coastal_and_interior_is_inland() {
+        // W . . . .
+        // . . . . .
+        // . . . . .
+        let w = true;
+        let l = false;
+        let grid = vec![
+            vec![w, l, l, l, l],
+            vec![l, l, l, l, l],
+            vec![l, l, l, l, l],
+        ];
+        let t = classify_tiles(&grid);
+        assert_eq!(t[0][0], TileType::Water);
+        assert_eq!(t[0][1], TileType::CoastalLand);
+        assert_eq!(t[1][1], TileType::CoastalLand); // diagonal counts
+        assert_eq!(t[0][2], TileType::InlandLand);
+        assert_eq!(t[2][4], TileType::InlandLand);
     }
 
-    false
+    #[test]
+    fn map_edges_do_not_count_as_water() {
+        let grid = vec![vec![false; 3]; 3];
+        let t = classify_tiles(&grid);
+        assert!(t.iter().flatten().all(|&tt| tt == TileType::InlandLand));
+    }
+
+    #[test]
+    fn same_seed_gives_same_map() {
+        use rand::SeedableRng;
+        let seeded = |seed| WorldSeed { seed, rng: rand_chacha::ChaCha8Rng::seed_from_u64(seed) };
+        let mut a = seeded(42);
+        let mut b = seeded(42);
+        assert_eq!(classify_tiles(&roll_water_grid(&mut a)), classify_tiles(&roll_water_grid(&mut b)));
+    }
 }

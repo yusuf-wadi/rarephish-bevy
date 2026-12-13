@@ -10,11 +10,15 @@ pub struct Tile {
     pub tile_type: TileType,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TileType {
     Water,
-    Land,
+    /// Land touching at least one Water tile (8-neighbour). Uncles fish from here.
+    CoastalLand,
+    /// Land with no Water neighbours. Reserved for future buildings (shrimp ponds, towers).
+    InlandLand,
 }
+
 
 /// Component for uncle entities placed on tiles
 #[derive(Component)]
