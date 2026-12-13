@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use crate::components::Fish;
 
 /// An uncle pulled a fish into their basket.
-#[allow(dead_code)] // no reader yet; FishDex and catch toasts will consume it
+#[allow(dead_code)] // `uncle` is unused until per-uncle catch toasts land
 #[derive(Event, Clone)]
 pub struct FishCaughtEvent {
     pub uncle: Entity,
@@ -28,6 +28,12 @@ pub struct FishEscapedEvent {
 #[derive(Event, Clone)]
 pub struct FishDiscardedEvent {
     pub uncle: Entity,
+    pub fish: Fish,
+}
+
+/// A fish combination was caught for the first time this run.
+#[derive(Event, Clone)]
+pub struct FishDiscoveredEvent {
     pub fish: Fish,
 }
 
@@ -61,6 +67,7 @@ impl Plugin for GameEventsPlugin {
         app.add_event::<FishCaughtEvent>()
             .add_event::<FishEscapedEvent>()
             .add_event::<FishDiscardedEvent>()
+            .add_event::<FishDiscoveredEvent>()
             .add_event::<CashOutEvent>()
             .add_event::<CashOutBlockedEvent>();
     }

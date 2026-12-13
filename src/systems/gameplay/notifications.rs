@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use crate::events::{CashOutBlockedEvent, CashOutEvent, CashOutScope, FishDiscardedEvent};
+use crate::events::{CashOutBlockedEvent, CashOutEvent, CashOutScope, FishDiscardedEvent, FishDiscoveredEvent};
 
 /// Prints the same console messages the game always has, now driven by events.
 /// Catch and escape events are not logged (they never were); they're there for
@@ -8,7 +8,13 @@ pub fn log_gameplay_events(
     mut discarded: EventReader<FishDiscardedEvent>,
     mut cash_outs: EventReader<CashOutEvent>,
     mut blocked: EventReader<CashOutBlockedEvent>,
+    mut discovered: EventReader<FishDiscoveredEvent>,
 ) {
+    for ev in discovered.read() {
+        let synergy = if ev.fish.synergy { " (synergy x2)" } else { "" };
+        println!("📖 New FishDex entry: {} [{}] {}g{}", ev.fish.name, ev.fish.rarity.name(), ev.fish.value, synergy);
+    }
+
     for ev in discarded.read() {
         println!("🗑️ Removed {} ({}g) to make space", ev.fish.name, ev.fish.value);
     }

@@ -2,10 +2,12 @@ use bevy::prelude::*;
 
 mod components;
 mod constants;
+mod data_loader;
 mod events;
 mod resources;
 mod systems;
 
+use data_loader::DataLoaderPlugin;
 use events::GameEventsPlugin;
 use resources::*;
 use systems::*;
@@ -34,12 +36,13 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins(GameEventsPlugin)
+        .add_plugins((GameEventsPlugin, DataLoaderPlugin))
         // Resources
         .init_resource::<GameState>()
         .init_resource::<WorldSeed>()
         .init_resource::<SelectedUncle>()
         .init_resource::<DayNightCycle>()
+        .init_resource::<FishDex>()
         .configure_sets(
             Update,
             (
@@ -71,6 +74,7 @@ fn main() {
                 gameplay::cash_out_all_uncles,
                 ui::handle_cash_out_button,
                 ui::handle_cash_out_all_button,
+                gameplay::update_fishdex_system,
             ),
             gameplay::log_gameplay_events,
         ).chain().in_set(GameSet::EventsAndResolution))
@@ -81,6 +85,7 @@ fn main() {
             ui::cash_out_button_visual,
             ui::cash_out_all_button_visual,
             ui::uncle_button_visual,
+            ui::update_fishdex_display,
             day_night::update_day_night_ui,
         ).in_set(GameSet::UiSync))
         .run();

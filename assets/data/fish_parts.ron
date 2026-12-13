@@ -1,0 +1,43 @@
+// Fish part catalog. Every caught fish rolls one part per slot.
+// Edit freely: the game reads this file at startup, no recompile needed.
+// If the file is missing or has a typo, the game logs a warning and uses the
+// copy that was built into the binary.
+//
+//   weight        relative chance before luck (bigger = more common)
+//   rarity_points summed across the 4 parts to pick the rarity tier;
+//                 luck also boosts parts with more points
+//   value_mult    multiplied across the 4 parts, times the base value
+//   escape_delta  summed across the 4 parts; +0.10 = 10% more slippery
+//   tag           3+ parts sharing a non-Standard tag = 2x value synergy
+//   name          "" leaves the part out of the fish's display name
+(
+    auras: [
+        (id: "plain",          name: "",               weight: 60, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
+        (id: "caspian_mirror", name: "Caspian Mirror", weight: 20, rarity_points: 5,  value_mult: 1.5, escape_delta: 0.05,  tag: Caspian),
+        (id: "five_g",         name: "5G-Enabled",     weight: 12, rarity_points: 8,  value_mult: 2.0, escape_delta: 0.10,  tag: FiveG),
+        (id: "uncle_blessed",  name: "Uncle-Blessed",  weight: 6,  rarity_points: 12, value_mult: 2.6, escape_delta: -0.15, tag: UncleBlessed),
+        (id: "hollow_earth",   name: "Hollow-Earth",   weight: 2,  rarity_points: 20, value_mult: 4.0, escape_delta: 0.25,  tag: HollowEarth),
+    ],
+    tech_mods: [
+        (id: "none",           name: "",               weight: 55, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
+        (id: "air_fryer",      name: "Air-Fryer",      weight: 20, rarity_points: 5,  value_mult: 1.4, escape_delta: 0.0,   tag: FiveG),
+        (id: "turbine",        name: "Turbine",        weight: 14, rarity_points: 7,  value_mult: 1.7, escape_delta: 0.10,  tag: Caspian),
+        (id: "prayer_bead",    name: "Prayer-Bead",    weight: 8,  rarity_points: 10, value_mult: 2.2, escape_delta: -0.10, tag: UncleBlessed),
+        (id: "magma_core",     name: "Magma-Core",     weight: 3,  rarity_points: 16, value_mult: 3.2, escape_delta: 0.20,  tag: HollowEarth),
+    ],
+    species: [
+        (id: "steppe_minnow",  name: "Steppe Minnow",  weight: 40, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
+        (id: "river_perch",    name: "River Perch",    weight: 30, rarity_points: 1,  value_mult: 1.2, escape_delta: 0.0,   tag: Standard),
+        (id: "baku_beluga",    name: "Baku Beluga",    weight: 14, rarity_points: 8,  value_mult: 2.0, escape_delta: 0.0,   tag: Caspian),
+        (id: "sturgeon",       name: "Sturgeon",       weight: 10, rarity_points: 10, value_mult: 2.5, escape_delta: 0.05,  tag: Caspian),
+        (id: "signal_eel",     name: "Signal Eel",     weight: 6,  rarity_points: 12, value_mult: 2.8, escape_delta: 0.10,  tag: FiveG),
+        (id: "abyssal_carp",   name: "Abyssal Carp",   weight: 2,  rarity_points: 18, value_mult: 4.0, escape_delta: 0.15,  tag: HollowEarth),
+    ],
+    tails: [
+        (id: "fin",            name: "",               weight: 50, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
+        (id: "fan_tail",       name: "Fan-Tail",       weight: 25, rarity_points: 2,  value_mult: 1.2, escape_delta: 0.0,   tag: Standard),
+        (id: "antenna_tail",   name: "Antenna-Tail",   weight: 14, rarity_points: 6,  value_mult: 1.6, escape_delta: 0.05,  tag: FiveG),
+        (id: "rosary_tail",    name: "Rosary-Tail",    weight: 8,  rarity_points: 9,  value_mult: 2.0, escape_delta: -0.10, tag: UncleBlessed),
+        (id: "obsidian_tail",  name: "Obsidian-Tail",  weight: 3,  rarity_points: 15, value_mult: 3.0, escape_delta: 0.15,  tag: HollowEarth),
+    ],
+)
