@@ -83,7 +83,7 @@ impl UncleBasket {
 #[derive(Component)]
 pub struct SelectedUncleMarker;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UncleType {
     Mongolian,  // Basic: 2s, 50g, best retention, small basket
     Somali,     // Fast: 1.5s, 150g, good retention, medium basket
@@ -91,6 +91,24 @@ pub enum UncleType {
 }
 
 impl UncleType {
+    pub const ALL: [UncleType; 3] = [UncleType::Mongolian, UncleType::Somali, UncleType::Japanese];
+
+    pub fn hotkey(&self) -> KeyCode {
+        match self {
+            UncleType::Mongolian => KeyCode::Digit1,
+            UncleType::Somali => KeyCode::Digit2,
+            UncleType::Japanese => KeyCode::Digit3,
+        }
+    }
+
+    pub fn hotkey_label(&self) -> &'static str {
+        match self {
+            UncleType::Mongolian => "1",
+            UncleType::Somali => "2",
+            UncleType::Japanese => "3",
+        }
+    }
+
     pub fn speed_ms(&self) -> u64 {
         match self {
             UncleType::Mongolian => 2000,
@@ -113,39 +131,6 @@ impl UncleType {
             UncleType::Mongolian => 5,   // Small basket, best retention
             UncleType::Somali => 8,      // Medium basket, fast speed
             UncleType::Japanese => 12,   // Large basket, rare finder
-        }
-    }
-
-    /// Asset path for uncle sprite
-    pub fn asset_path(&self) -> Option<&'static str> {
-        match self {
-            UncleType::Mongolian => None,
-            UncleType::Somali => None,
-            UncleType::Japanese => None,
-        }
-    }
-
-    pub fn letter(&self) -> &'static str {
-        match self {
-            UncleType::Mongolian => "M",
-            UncleType::Somali => "S",
-            UncleType::Japanese => "J",
-        }
-    }
-
-    pub fn color(&self) -> Color {
-        match self {
-            UncleType::Mongolian => Color::srgb(0.824, 0.706, 0.549),
-            UncleType::Somali => Color::srgb(0.247, 0.596, 0.757),
-            UncleType::Japanese => Color::srgb(0.969, 0.706, 0.788),
-        }
-    }
-
-    pub fn emoji(&self) -> &'static str {
-        match self {
-            UncleType::Mongolian => "🏜️",
-            UncleType::Somali => "🌊",
-            UncleType::Japanese => "🗾",
         }
     }
 
@@ -309,13 +294,7 @@ impl FishRarity {
     }
 
     pub fn color(&self) -> Color {
-        match self {
-            FishRarity::Common => Color::srgb(0.58, 0.64, 0.72),
-            FishRarity::Uncommon => Color::srgb(0.13, 0.77, 0.37),
-            FishRarity::Rare => Color::srgb(0.66, 0.33, 0.97),
-            FishRarity::CaspianElite => Color::srgb(1.0, 0.55, 0.24),
-            FishRarity::AzerbaijanSovereign => Color::srgb(1.0, 0.84, 0.35),
-        }
+        crate::art::palette::color(crate::art::palette::RARITY[*self as usize])
     }
 
     pub fn name(&self) -> &'static str {
@@ -362,6 +341,14 @@ pub struct CatchValueText;
 
 #[derive(Component)]
 pub struct FishDexText;
+
+/// Header line above the basket list ("SOMALI UNCLE · 5/8").
+#[derive(Component)]
+pub struct BasketTitleText;
+
+/// Sun or moon icon next to the clock.
+#[derive(Component)]
+pub struct TimeOfDayIcon;
 
 #[derive(Component)]
 pub struct CashOutButton;

@@ -1,572 +1,431 @@
 use bevy::prelude::*;
+use crate::art::palette::{self, *};
+use crate::art::UiAssets;
 use crate::components::*;
 
+/// Window is 1400 x 900. These keep the board centered in the gap between panels.
+pub const OUTER_PAD: f32 = 16.0;
+pub const GAP: f32 = 14.0;
+pub const HEADER_H: f32 = 72.0;
+pub const LEFT_W: f32 = 228.0;
+pub const RIGHT_W: f32 = 304.0;
+
 pub fn setup_camera(mut commands: Commands) {
-    commands.spawn(Camera2dBundle::default());
+    // Shift the camera so the board (centered on world (−TILE/2, −TILE/2)) sits in
+    // the middle of the space between the side panels, not the middle of the window.
+    let window_center = Vec2::new(700.0, 450.0);
+    let left = OUTER_PAD + LEFT_W + GAP;
+    let right = 1400.0 - OUTER_PAD - RIGHT_W - GAP;
+    let top = OUTER_PAD + HEADER_H + GAP;
+    let bottom = 900.0 - OUTER_PAD;
+    let area_center = Vec2::new((left + right) / 2.0, (top + bottom) / 2.0);
+    let board_center = Vec2::splat(-crate::constants::TILE_SIZE / 2.0);
+    let offset = window_center - area_center;
+    commands.spawn(Camera2dBundle {
+        transform: Transform::from_xyz(board_center.x + offset.x, board_center.y - offset.y, 999.9),
+        ..default()
+    });
 }
 
-pub fn setup_ui(mut commands: Commands) {
-    // Root UI container - transparent to show game world
-    commands.spawn(NodeBundle {
-        style: Style {
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-        background_color: Color::NONE.into(),
+// ---------- small builders ----------
+
+fn text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Color) -> TextBundle {
+    TextBundle::from_section(value, TextStyle { font: font.clone(), font_size: size, color })
+}
+
+fn panel(style: Style) -> NodeBundle {
+    NodeBundle {
+        style: Style { border: UiRect::all(Val::Px(2.0)), ..style },
+        background_color: PANEL.into(),
+        border_color: BORDER.into(),
+        border_radius: BorderRadius::all(Val::Px(14.0)),
         ..default()
-    })
-    .with_children(|parent| {
-        // === HEADER BAR ===
-        parent.spawn(NodeBundle {
+    }
+}
+
+fn icon(image: &Handle<Image>, w: f32, h: f32) -> ImageBundle {
+    ImageBundle {
+        image: UiImage::new(image.clone()),
+        style: Style { width: Val::Px(w), height: Val::Px(h), ..default() },
+        ..default()
+    }
+}
+
+fn spacer() -> NodeBundle {
+    NodeBundle { style: Style { flex_grow: 1.0, ..default() }, ..default() }
+}
+
+/// A rounded stat chip in the top bar: icon, small label, big value.
+fn stat_chip<M: Component>(
+    parent: &mut ChildBuilder,
+    ui: &UiAssets,
+    image: &Handle<Image>,
+    label: impl Bundle,
+    value: &str,
+    value_color: Color,
+    marker: M,
+    width: f32,
+) {
+    parent
+        .spawn(NodeBundle {
             style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Px(70.0),
-                padding: UiRect::all(Val::Px(20.0)),
-                justify_content: JustifyContent::SpaceBetween,
+                width: Val::Px(width),
+                height: Val::Px(50.0),
+                padding: UiRect::horizontal(Val::Px(12.0)),
+                column_gap: Val::Px(10.0),
                 align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            background_color: Color::srgba(0.118, 0.161, 0.231, 0.95).into(),
+            background_color: BG.into(),
+            border_color: BORDER.into(),
+            border_radius: BorderRadius::all(Val::Px(10.0)),
             ..default()
         })
-        .with_children(|header| {
-            // Title
-            header.spawn(TextBundle::from_section(
-                "🎣 Rare Fish Game",
-                TextStyle {
-                    font_size: 28.0,
-                    color: Color::srgb(0.945, 0.961, 0.973),
-                    ..default()
-                },
-            ));
-
-            // Stats container
-            header.spawn(NodeBundle {
-                style: Style {
-                    column_gap: Val::Px(30.0),
-                    ..default()
-                },
+        .with_children(|chip| {
+            chip.spawn(icon(image, 24.0, 24.0));
+            chip.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() },
                 ..default()
             })
-            .with_children(|stats| {
-                // Fish count
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn(TextBundle::from_section(
-                        "Fish:",
-                        TextStyle {
-                            font_size: 18.0,
-                            color: Color::srgb(0.796, 0.835, 0.882),
-                            ..default()
-                        },
-                    ));
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "0",
-                            TextStyle {
-                                font_size: 20.0,
-                                color: Color::srgb(0.945, 0.961, 0.973),
-                                ..default()
-                            },
-                        ),
-                        FishCountText,
-                    ));
-                });
-
-                // Gold
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn(TextBundle::from_section(
-                        "Gold:",
-                        TextStyle {
-                            font_size: 18.0,
-                            color: Color::srgb(0.796, 0.835, 0.882),
-                            ..default()
-                        },
-                    ));
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "100",
-                            TextStyle {
-                                font_size: 20.0,
-                                color: Color::srgb(0.984, 0.749, 0.141),
-                                ..default()
-                            },
-                        ),
-                        GoldCountText,
-                    ));
-                });
-
-                // Multiplier
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn(TextBundle::from_section(
-                        "Multiplier:",
-                        TextStyle {
-                            font_size: 18.0,
-                            color: Color::srgb(0.796, 0.835, 0.882),
-                            ..default()
-                        },
-                    ));
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "1.0x",
-                            TextStyle {
-                                font_size: 20.0,
-                                color: Color::srgb(0.13, 0.77, 0.37),
-                                ..default()
-                            },
-                        ),
-                        MultiplierText,
-                    ));
-                });
-
-                // Day number
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "Day 1",
-                            TextStyle {
-                                font_size: 18.0,
-                                color: Color::srgb(0.945, 0.961, 0.973),
-                                ..default()
-                            },
-                        ),
-                        DayNumberText,
-                    ));
-                });
-
-                // Time of day
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "Morning | 06:00 AM",
-                            TextStyle {
-                                font_size: 18.0,
-                                color: Color::srgb(1.0, 0.8, 0.4),
-                                ..default()
-                            },
-                        ),
-                        TimeOfDayText,
-                    ));
-                });
-
-                // Cashouts remaining
-                stats.spawn(NodeBundle {
-                    style: Style {
-                        column_gap: Val::Px(5.0),
-                        ..default()
-                    },
-                    ..default()
-                })
-                .with_children(|stat| {
-                    stat.spawn((
-                        TextBundle::from_section(
-                            "Cashouts: 1/1",
-                            TextStyle {
-                                font_size: 18.0,
-                                color: Color::srgb(0.13, 0.77, 0.37),
-                                ..default()
-                            },
-                        ),
-                        CashoutsRemainingText,
-                    ));
-                });
+            .with_children(|col| {
+                col.spawn(label);
+                col.spawn((text(value, &ui.display, 16.0, value_color), marker));
             });
-
-            // Seed display
-            header.spawn((
-                TextBundle::from_section(
-                    "Seed: 0",
-                    TextStyle {
-                        font_size: 14.0,
-                        color: Color::srgb(0.796, 0.835, 0.882),
-                        ..default()
-                    },
-                ),
-                SeedText,
-            ));
         });
+}
 
-        // === MAIN CONTENT AREA (Three panels) ===
-        parent.spawn(NodeBundle {
+fn small_label(value: &str, ui: &UiAssets) -> TextBundle {
+    text(value, &ui.body, 10.0, TEXT_MUTED)
+}
+
+// ---------- layout ----------
+
+pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
+    let ui = ui.into_inner();
+    commands
+        .spawn(NodeBundle {
             style: Style {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(OUTER_PAD)),
+                row_gap: Val::Px(GAP),
                 ..default()
             },
-            background_color: Color::NONE.into(),
             ..default()
         })
-        .with_children(|main_area| {
-            // === LEFT SIDEBAR - Uncle Selection ===
-            main_area.spawn(NodeBundle {
+        .with_children(|root| {
+            spawn_header(root, ui);
+            root.spawn(NodeBundle {
                 style: Style {
-                    width: Val::Percent(15.0),
-                    height: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(10.0)),
-                    row_gap: Val::Px(10.0),
+                    flex_grow: 1.0,
+                    flex_direction: FlexDirection::Row,
+                    column_gap: Val::Px(GAP),
                     ..default()
                 },
-                background_color: Color::srgba(0.094, 0.129, 0.196, 0.9).into(),
                 ..default()
             })
-            .with_children(|sidebar| {
-                // Title
-                sidebar.spawn(TextBundle::from_section(
-                    "UNCLE TYPES",
-                    TextStyle {
-                        font_size: 16.0,
-                        color: Color::srgb(0.796, 0.835, 0.882),
-                        ..default()
-                    },
-                ));
+            .with_children(|main| {
+                spawn_hire_panel(main, ui);
+                main.spawn(spacer()); // the board shows through here
+                spawn_basket_panel(main, ui);
+            });
+        });
+}
 
-                // Uncle cards
-                for uncle_type in [UncleType::Mongolian, UncleType::Somali, UncleType::Japanese] {
-                    spawn_uncle_card(sidebar, uncle_type);
-                }
+fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
+    root.spawn(panel(Style {
+        height: Val::Px(HEADER_H),
+        padding: UiRect::horizontal(Val::Px(18.0)),
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(12.0),
+        ..default()
+    }))
+    .with_children(|bar| {
+        bar.spawn(NodeBundle {
+            style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() },
+            ..default()
+        })
+        .with_children(|title| {
+            title.spawn(text("RAREPHISH", &ui.display, 32.0, GOLD));
+            title.spawn(text("AZERBAIJAN TECHNOLOGY · RARE FISH FARM", &ui.body, 10.0, TEXT_MUTED));
+        });
 
-                // Spacer
-                sidebar.spawn(NodeBundle {
-                    style: Style {
-                        height: Val::Px(20.0),
-                        ..default()
-                    },
+        bar.spawn(spacer());
+
+        stat_chip(bar, ui, &ui.coin, small_label("GOLD", ui), "100", GOLD, GoldCountText, 150.0);
+        stat_chip(bar, ui, &ui.fish, small_label("FISH SOLD", ui), "0", TEXT_MAIN, FishCountText, 150.0);
+        stat_chip(bar, ui, &ui.multiplier, small_label("MULTIPLIER", ui), "1.0x", GOOD, MultiplierText, 150.0);
+
+        // Clock chip: the label is the day line, the icon swaps sun/moon.
+        bar.spawn(NodeBundle {
+            style: Style {
+                width: Val::Px(196.0),
+                height: Val::Px(50.0),
+                padding: UiRect::horizontal(Val::Px(12.0)),
+                column_gap: Val::Px(10.0),
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            background_color: BG.into(),
+            border_color: BORDER.into(),
+            border_radius: BorderRadius::all(Val::Px(10.0)),
+            ..default()
+        })
+        .with_children(|chip| {
+            chip.spawn((icon(&ui.sun, 24.0, 24.0), TimeOfDayIcon));
+            chip.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn((small_label("DAY 1 · MORNING", ui), DayNumberText));
+                col.spawn((text("6:00 AM", &ui.display, 16.0, TEXT_MAIN), TimeOfDayText));
+            });
+        });
+
+        bar.spawn(NodeBundle {
+            style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), margin: UiRect::left(Val::Px(6.0)), ..default() },
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn(small_label("CASH-OUTS TODAY", ui));
+            col.spawn((text("1 / 1", &ui.display, 16.0, GOOD), CashoutsRemainingText));
+            col.spawn((text("SEED 0", &ui.body, 9.0, BORDER), SeedText));
+        });
+    });
+}
+
+fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
+    main.spawn(panel(Style {
+        width: Val::Px(LEFT_W),
+        flex_direction: FlexDirection::Column,
+        padding: UiRect::all(Val::Px(12.0)),
+        row_gap: Val::Px(10.0),
+        ..default()
+    }))
+    .with_children(|side| {
+        side.spawn(text("HIRE UNCLES", &ui.display, 16.0, TEXT_MUTED));
+
+        for uncle in UncleType::ALL {
+            spawn_uncle_card(side, ui, uncle);
+        }
+
+        // Shrimp Pond teaser (Phase 3)
+        side.spawn(NodeBundle {
+            style: Style {
+                padding: UiRect::all(Val::Px(12.0)),
+                column_gap: Val::Px(10.0),
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            background_color: PANEL.into(),
+            border_color: BORDER.into(),
+            border_radius: BorderRadius::all(Val::Px(12.0)),
+            ..default()
+        })
+        .with_children(|card| {
+            card.spawn(icon(&ui.lock, 20.0, 20.0));
+            card.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn(text("Shrimp Pond", &ui.body_bold, 13.0, TEXT_MUTED));
+                col.spawn(text("steppe only · coming soon", &ui.body, 10.0, BORDER));
+            });
+        });
+
+        side.spawn(spacer());
+
+        side.spawn(text("TERRAIN", &ui.display, 16.0, TEXT_MUTED));
+        for (rgb, label) in [
+            (GRASS[2], "Coast · uncles fish here"),
+            (STEPPE[2], "Steppe · ponds later"),
+            (SHALLOW[1], "Water"),
+        ] {
+            side.spawn(NodeBundle {
+                style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(NodeBundle {
+                    style: Style { width: Val::Px(14.0), height: Val::Px(14.0), ..default() },
+                    background_color: palette::color(rgb).into(),
+                    border_radius: BorderRadius::all(Val::Px(3.0)),
                     ..default()
                 });
-
-                // Instructions
-                sidebar.spawn(TextBundle::from_section(
-                    "Click to select type\nRight-click uncle in world to view basket",
-                    TextStyle {
-                        font_size: 11.0,
-                        color: Color::srgb(0.6, 0.65, 0.7),
-                        ..default()
-                    },
-                ));
+                row.spawn(text(label, &ui.body, 11.0, TEXT_MUTED));
             });
+        }
+        side.spawn(text(
+            "Click a coast tile to hire.\nClick an uncle to open their basket.",
+            &ui.body,
+            10.0,
+            BORDER,
+        ));
+    });
+}
 
-            // === CENTER - Game World ===
-            main_area.spawn(NodeBundle {
+fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) {
+    parent
+        .spawn((
+            ButtonBundle {
                 style: Style {
-                    width: Val::Percent(65.0),
-                    height: Val::Percent(100.0),
+                    padding: UiRect::all(Val::Px(8.0)),
+                    column_gap: Val::Px(10.0),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                background_color: PANEL.into(),
+                border_color: BORDER.into(),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                ..default()
+            },
+            UncleSelectButton { uncle_type: uncle },
+        ))
+        .with_children(|card| {
+            // Portrait on a grass swatch
+            card.spawn(NodeBundle {
+                style: Style {
+                    width: Val::Px(64.0),
+                    height: Val::Px(78.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                background_color: Color::NONE.into(),
-                ..default()
-            });
-
-            // === RIGHT SIDEBAR - Uncle Basket Display ===
-            main_area.spawn(NodeBundle {
-                style: Style {
-                    width: Val::Percent(20.0),
-                    height: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(10.0)),
-                    ..default()
-                },
-                background_color: Color::srgba(0.094, 0.129, 0.196, 0.9).into(),
+                background_color: palette::color(GRASS[1]).into(),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
                 ..default()
             })
-            .with_children(|sidebar| {
-                // Title
-                sidebar.spawn(TextBundle::from_section(
-                    "UNCLE BASKET",
-                    TextStyle {
-                        font_size: 16.0,
-                        color: Color::srgb(0.796, 0.835, 0.882),
-                        ..default()
-                    },
-                ));
+            .with_children(|frame| {
+                frame.spawn(icon(&ui.uncle(uncle), 60.0, 72.0));
+            });
 
-                // Basket display container (updates based on selection)
-                sidebar.spawn((
-                    NodeBundle {
-                        style: Style {
-                            width: Val::Percent(100.0),
-                            height: Val::Percent(60.0),
-                            flex_direction: FlexDirection::Column,
-                            row_gap: Val::Px(5.0),
-                            padding: UiRect::all(Val::Px(10.0)),
-                            overflow: Overflow::clip_y(),
-                            ..default()
-                        },
-                        background_color: Color::srgba(0.059, 0.090, 0.165, 0.5).into(),
-                        ..default()
-                    },
-                    UncleBasketDisplay,
+            card.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn(text(short_name(uncle), &ui.body_bold, 15.0, TEXT_MAIN));
+                col.spawn(text(uncle.ability(), &ui.body, 11.0, GOOD));
+                col.spawn(text(
+                    format!(
+                        "{}g · {:.1}s · {}",
+                        uncle.cost(),
+                        uncle.speed_ms() as f32 / 1000.0,
+                        uncle.basket_capacity()
+                    ),
+                    &ui.body,
+                    11.0,
+                    GOLD,
                 ));
-
-                // Spacer
-                sidebar.spawn(NodeBundle {
+                col.spawn(NodeBundle {
                     style: Style {
-                        height: Val::Px(20.0),
+                        width: Val::Px(22.0),
+                        height: Val::Px(18.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        margin: UiRect::top(Val::Px(2.0)),
+                        border: UiRect::all(Val::Px(1.0)),
                         ..default()
                     },
-                    ..default()
-                });
-
-                // FishDex progress
-                sidebar.spawn((
-                    TextBundle::from_section(
-                        "FishDex: 0\nBest: none yet",
-                        TextStyle {
-                            font_size: 13.0,
-                            color: Color::srgb(0.796, 0.835, 0.882),
-                            ..default()
-                        },
-                    )
-                    .with_style(Style {
-                        margin: UiRect::bottom(Val::Px(10.0)),
-                        ..default()
-                    }),
-                    FishDexText,
-                ));
-
-                // Cash out section
-                sidebar.spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(10.0),
-                        padding: UiRect::all(Val::Px(10.0)),
-                        ..default()
-                    },
-                    background_color: Color::srgba(0.118, 0.161, 0.231, 0.8).into(),
+                    background_color: BG.into(),
+                    border_color: BORDER.into(),
+                    border_radius: BorderRadius::all(Val::Px(4.0)),
                     ..default()
                 })
-                .with_children(|cashout| {
-                    // Current value
-                    cashout.spawn(NodeBundle {
-                        style: Style {
-                            justify_content: JustifyContent::SpaceBetween,
-                            ..default()
-                        },
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        row.spawn(TextBundle::from_section(
-                            "Basket Value:",
-                            TextStyle {
-                                font_size: 14.0,
-                                color: Color::srgb(0.796, 0.835, 0.882),
-                                ..default()
-                            },
-                        ));
-                        row.spawn((
-                            TextBundle::from_section(
-                                "0g",
-                                TextStyle {
-                                    font_size: 16.0,
-                                    color: Color::srgb(0.984, 0.749, 0.141),
-                                    ..default()
-                                },
-                            ),
-                            CatchValueText,
-                        ));
-                    });
-
-                    // Cooldown
-                    cashout.spawn((
-                        TextBundle::from_section(
-                            "Ready!",
-                            TextStyle {
-                                font_size: 14.0,
-                                color: Color::srgb(0.13, 0.77, 0.37),
-                                ..default()
-                            },
-                        ),
-                        CooldownText,
-                    ));
-
-                    // Cash out selected button
-                    cashout.spawn((
-                        ButtonBundle {
-                            style: Style {
-                                width: Val::Percent(100.0),
-                                height: Val::Px(40.0),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            background_color: Color::srgb(0.13, 0.77, 0.37).into(),
-                            ..default()
-                        },
-                        CashOutButton,
-                    ))
-                    .with_children(|button| {
-                        button.spawn(TextBundle::from_section(
-                            "CASH OUT SELECTED",
-                            TextStyle {
-                                font_size: 14.0,
-                                color: Color::srgb(0.945, 0.961, 0.973),
-                                ..default()
-                            },
-                        ));
-                    });
-
-                    // Cash out all button
-                    cashout.spawn((
-                        ButtonBundle {
-                            style: Style {
-                                width: Val::Percent(100.0),
-                                height: Val::Px(40.0),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            background_color: Color::srgb(0.247, 0.596, 0.757).into(),
-                            ..default()
-                        },
-                        CashOutAllButton,
-                    ))
-                    .with_children(|button| {
-                        button.spawn(TextBundle::from_section(
-                            "CASH OUT ALL",
-                            TextStyle {
-                                font_size: 14.0,
-                                color: Color::srgb(0.945, 0.961, 0.973),
-                                ..default()
-                            },
-                        ));
-                    });
-
-                    // Instructions
-                    cashout.spawn(TextBundle::from_section(
-                        "SPACE = Selected\nA = All Uncles",
-                        TextStyle {
-                            font_size: 11.0,
-                            color: Color::srgb(0.6, 0.65, 0.7),
-                            ..default()
-                        },
-                    ));
+                .with_children(|key| {
+                    key.spawn(text(uncle.hotkey_label(), &ui.body_bold, 11.0, TEXT_MAIN));
                 });
             });
         });
+}
+
+fn short_name(uncle: UncleType) -> &'static str {
+    uncle.name().trim_end_matches(" Uncle")
+}
+
+fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
+    main.spawn(panel(Style {
+        width: Val::Px(RIGHT_W),
+        flex_direction: FlexDirection::Column,
+        padding: UiRect::all(Val::Px(12.0)),
+        row_gap: Val::Px(10.0),
+        ..default()
+    }))
+    .with_children(|side| {
+        side.spawn((text("BASKET", &ui.display, 16.0, TEXT_MUTED), BasketTitleText));
+
+        // Fish cards are rebuilt here by `update_basket_display`.
+        side.spawn((
+            NodeBundle {
+                style: Style {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(6.0),
+                    height: Val::Px(400.0),
+                    overflow: Overflow::clip_y(),
+                    ..default()
+                },
+                ..default()
+            },
+            UncleBasketDisplay,
+        ));
+
+        side.spawn(spacer());
+
+        side.spawn(NodeBundle {
+            style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() },
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn(small_label("BASKET VALUE (WITH MULTIPLIER)", ui));
+            col.spawn((text("—", &ui.display, 16.0, GOLD), CatchValueText));
+        });
+
+        spawn_button(side, ui, "CASH OUT", "SPACE", CashOutButton);
+        spawn_button(side, ui, "CASH OUT ALL", "A", CashOutAllButton);
+
+        side.spawn((text("READY", &ui.body_bold, 11.0, GOOD), CooldownText));
+        side.spawn(text("R throws back the cheapest fish", &ui.body, 10.0, BORDER));
+
+        side.spawn(NodeBundle {
+            style: Style {
+                height: Val::Px(1.0),
+                margin: UiRect::vertical(Val::Px(4.0)),
+                ..default()
+            },
+            background_color: BORDER.into(),
+            ..default()
+        });
+        side.spawn(text("FISHDEX", &ui.display, 16.0, TEXT_MUTED));
+        side.spawn((text("0 discovered\nBest: none yet", &ui.body, 11.0, TEXT_MAIN), FishDexText));
     });
 }
 
-/// Helper function to spawn an uncle selection card
-fn spawn_uncle_card(parent: &mut ChildBuilder, uncle_type: UncleType) {
-    let is_selected = matches!(uncle_type, UncleType::Mongolian); // Default selection
-    
-    parent.spawn((
-        ButtonBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(10.0)),
-                row_gap: Val::Px(5.0),
-                border: UiRect::all(Val::Px(if is_selected { 2.0 } else { 0.0 })),
-                ..default()
-            },
-            background_color: Color::srgba(0.118, 0.161, 0.231, 0.8).into(),
-            border_color: if is_selected {
-                Color::srgb(0.13, 0.77, 0.37).into()
-            } else {
-                Color::NONE.into()
-            },
-            ..default()
-        },
-        UncleSelectButton { uncle_type },
-    ))
-    .with_children(|card| {
-        // Uncle identifier with color
-        card.spawn(NodeBundle {
-            style: Style {
-                width: Val::Px(40.0),
-                height: Val::Px(40.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            background_color: uncle_type.color().into(),
-            ..default()
-        })
-        .with_children(|icon| {
-            icon.spawn(TextBundle::from_section(
-                uncle_type.letter(),
-                TextStyle {
-                    font_size: 24.0,
-                    color: Color::srgb(0.1, 0.1, 0.15),
+fn spawn_button<M: Component>(parent: &mut ChildBuilder, ui: &UiAssets, label: &str, key: &str, marker: M) {
+    parent
+        .spawn((
+            ButtonBundle {
+                style: Style {
+                    height: Val::Px(46.0),
+                    padding: UiRect::horizontal(Val::Px(16.0)),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
-            ));
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                ..default()
+            },
+            marker,
+        ))
+        .with_children(|b| {
+            b.spawn(text(label, &ui.display, 16.0, palette::color(INK)));
+            b.spawn(text(key, &ui.body_bold, 11.0, palette::color(INK)));
         });
-
-        // Name
-        card.spawn(TextBundle::from_section(
-            uncle_type.name(),
-            TextStyle {
-                font_size: 13.0,
-                color: Color::srgb(0.945, 0.961, 0.973),
-                ..default()
-            },
-        ));
-
-        // Stats
-        card.spawn(TextBundle::from_section(
-            format!(
-                "{} gold • {:.1}s\nBasket: {} fish",
-                uncle_type.cost(),
-                uncle_type.speed_ms() as f32 / 1000.0,
-                uncle_type.basket_capacity()
-            ),
-            TextStyle {
-                font_size: 11.0,
-                color: Color::srgb(0.984, 0.749, 0.141),
-                ..default()
-            },
-        ));
-
-        // Ability
-        card.spawn(TextBundle::from_section(
-            uncle_type.ability(),
-            TextStyle {
-                font_size: 10.0,
-                color: Color::srgb(0.796, 0.835, 0.882),
-                ..default()
-            },
-        ));
-    });
 }

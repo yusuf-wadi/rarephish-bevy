@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use crate::resources::DayNightCycle;
-use crate::components::{DayNumberText, TimeOfDayText, CashoutsRemainingText};
+use crate::art::palette::{ALERT, GOOD};
+use crate::art::UiAssets;
+use crate::components::{DayNumberText, TimeOfDayText, CashoutsRemainingText, TimeOfDayIcon};
 use crate::constants::*;
 
 /// Updates the day/night cycle progression
@@ -32,32 +34,32 @@ pub fn day_night_cycle_system(
     }
 }
 
-/// Updates day/night cycle UI elements
+/// Updates the clock chip and cash-out counter in the top bar.
 pub fn update_day_night_ui(
     cycle: Res<DayNightCycle>,
-    mut day_text_q: Query<&mut Text, (With<DayNumberText>, Without<TimeOfDayText>, Without<CashoutsRemainingText>)>,
-    mut time_text_q: Query<&mut Text, (With<TimeOfDayText>, Without<DayNumberText>, Without<CashoutsRemainingText>)>,
-    mut cashouts_text_q: Query<&mut Text, (With<CashoutsRemainingText>, Without<DayNumberText>, Without<TimeOfDayText>)>,
+    ui: Res<UiAssets>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<DayNumberText>>,
+        Query<&mut Text, With<TimeOfDayText>>,
+        Query<&mut Text, With<CashoutsRemainingText>>,
+    )>,
+    mut icon_q: Query<&mut UiImage, With<TimeOfDayIcon>>,
 ) {
-    // Update day number
-    if let Ok(mut text) = day_text_q.get_single_mut() {
-        text.sections[0].value = format!("Day {}", cycle.day_number);
+    if let Ok(mut text) = texts.p0().get_single_mut() {
+        text.sections[0].value = format!("DAY {} · {}", cycle.day_number, cycle.time_of_day_text().to_uppercase());
     }
-
-    // Update time of day with color
-    if let Ok(mut text) = time_text_q.get_single_mut() {
-        text.sections[0].value = format!("{} | {}", cycle.time_of_day_text(), cycle.time_string());
+    if let Ok(mut text) = texts.p1().get_single_mut() {
+        text.sections[0].value = cycle.time_string();
         text.sections[0].style.color = cycle.time_of_day_color();
     }
-
-    // Update cashouts remaining
-    if let Ok(mut text) = cashouts_text_q.get_single_mut() {
-        let color = if cycle.cashouts_remaining > 0 {
-            Color::srgb(0.13, 0.77, 0.37) // Green
-        } else {
-            Color::srgb(0.9, 0.4, 0.4) // Red
-        };
-        text.sections[0].value = format!("Cashouts: {}/{}", cycle.cashouts_remaining, cycle.max_cashouts_per_day);
-        text.sections[0].style.color = color;
+    if let Ok(mut text) = texts.p2().get_single_mut() {
+        text.sections[0].value = format!("{} / {}", cycle.cashouts_remaining, cycle.max_cashouts_per_day);
+        text.sections[0].style.color = if cycle.cashouts_remaining > 0 { GOOD } else { ALERT };
+    }
+    if let Ok(mut image) = icon_q.get_single_mut() {
+        let want = if cycle.is_daytime() { &ui.sun } else { &ui.moon };
+        if image.texture != *want {
+            image.texture = want.clone();
+        }
     }
 }

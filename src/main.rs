@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+mod art;
 mod components;
 mod constants;
 mod data_loader;
@@ -28,14 +29,21 @@ pub enum GameSet {
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "🎣 Rare Fish Game".into(),
-                resolution: (1400.0_f32, 900.0_f32).into(),
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Rarephish".into(),
+                        resolution: (1400.0_f32, 900.0_f32).into(),
+                        resizable: false,
+                        ..default()
+                    }),
+                    ..default()
+                })
+                // Pixel art stays crisp when scaled up.
+                .set(ImagePlugin::default_nearest()),
+        )
+        .insert_resource(ClearColor(art::palette::BG))
         .add_plugins((GameEventsPlugin, DataLoaderPlugin))
         // Resources
         .init_resource::<GameState>()
@@ -54,12 +62,13 @@ fn main() {
                 .chain(),
         )
         // Startup systems
-        .add_systems(Startup, (setup::setup_camera, setup::setup_ui))
+        .add_systems(Startup, (setup::setup_camera, (art::load_ui_assets, setup::setup_ui).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Update, (
             gameplay::handle_uncle_placement,  // Handles both placement AND selection
             gameplay::remove_fish_from_basket,
             ui::handle_uncle_selection,
+            ui::uncle_hotkeys,
             ui::handle_new_world,
         ).in_set(GameSet::Input))
         .add_systems(Update, (
@@ -83,7 +92,6 @@ fn main() {
             ui::update_basket_display,
             ui::update_basket_value_display,
             ui::cash_out_button_visual,
-            ui::cash_out_all_button_visual,
             ui::uncle_button_visual,
             ui::update_fishdex_display,
             day_night::update_day_night_ui,
