@@ -1,0 +1,67 @@
+//! Gameplay events.
+//!
+//! Core systems emit these instead of reaching into presentation code, so UI
+//! notifications, sound, logging or a future FishDex can react without touching
+//! the fishing and economy math.
+
+use bevy::prelude::*;
+use crate::components::Fish;
+
+/// An uncle pulled a fish into their basket.
+#[allow(dead_code)] // no reader yet; FishDex and catch toasts will consume it
+#[derive(Event, Clone)]
+pub struct FishCaughtEvent {
+    pub uncle: Entity,
+    pub fish: Fish,
+}
+
+/// A fish slipped out of an uncle's basket before cash-out.
+#[allow(dead_code)] // no reader yet; escape toasts will consume it
+#[derive(Event, Clone)]
+pub struct FishEscapedEvent {
+    pub uncle: Entity,
+    pub fish: Fish,
+}
+
+/// The player threw a fish back (R key) to free basket space.
+#[allow(dead_code)] // `uncle` is unused until per-uncle UI feedback lands
+#[derive(Event, Clone)]
+pub struct FishDiscardedEvent {
+    pub uncle: Entity,
+    pub fish: Fish,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CashOutScope {
+    SelectedUncle,
+    AllUncles,
+}
+
+/// A cash-out went through and gold was paid.
+#[derive(Event, Clone, Debug)]
+pub struct CashOutEvent {
+    pub scope: CashOutScope,
+    pub fish_count: u32,
+    pub gold_earned: u32,
+    pub cashouts_remaining: u32,
+    pub max_cashouts_per_day: u32,
+}
+
+/// A cash-out was attempted but today's cash-outs are used up.
+#[derive(Event, Clone, Debug)]
+pub struct CashOutBlockedEvent {
+    pub next_day: u32,
+    pub time_string: String,
+}
+
+pub struct GameEventsPlugin;
+
+impl Plugin for GameEventsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_event::<FishCaughtEvent>()
+            .add_event::<FishEscapedEvent>()
+            .add_event::<FishDiscardedEvent>()
+            .add_event::<CashOutEvent>()
+            .add_event::<CashOutBlockedEvent>();
+    }
+}

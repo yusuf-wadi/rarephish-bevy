@@ -2,54 +2,86 @@ use bevy::prelude::*;
 
 mod components;
 mod constants;
+mod events;
 mod resources;
 mod systems;
 
+use events::GameEventsPlugin;
 use resources::*;
 use systems::*;
+
+/// Per-frame ordering. Each set runs after the one before it, so input is read
+/// before the simulation ticks, and the UI always draws the settled state.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum GameSet {
+    /// Mouse and keyboard: placement, selection, UI button presses.
+    Input,
+    /// Timers and RNG: day/night clock, fishing, escapes, cooldown.
+    Simulation,
+    /// Spending and payouts, then anything that reacts to gameplay events.
+    EventsAndResolution,
+    /// Text, colours and highlights that mirror game state.
+    UiSync,
+}
 
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "🎣 Rare Fish Game".into(),
-                resolution: (1400.0, 900.0).into(),
+                resolution: (1400.0_f32, 900.0_f32).into(),
                 ..default()
             }),
             ..default()
         }))
+        .add_plugins(GameEventsPlugin)
         // Resources
         .init_resource::<GameState>()
         .init_resource::<WorldSeed>()
         .init_resource::<SelectedUncle>()
-        .init_resource::<DayNightCycle>()  // NEW: Day/Night cycle
+        .init_resource::<DayNightCycle>()
+        .configure_sets(
+            Update,
+            (
+                GameSet::Input,
+                GameSet::Simulation,
+                GameSet::EventsAndResolution,
+                GameSet::UiSync,
+            )
+                .chain(),
+        )
         // Startup systems
         .add_systems(Startup, (setup::setup_camera, setup::setup_ui))
         .add_systems(Startup, tilemap::generate_tilemap)
-        // Update systems - Gameplay
         .add_systems(Update, (
             gameplay::handle_uncle_placement,  // Handles both placement AND selection
+            gameplay::remove_fish_from_basket,
+            ui::handle_uncle_selection,
+            ui::handle_new_world,
+        ).in_set(GameSet::Input))
+        .add_systems(Update, (
+            day_night::day_night_cycle_system,
             gameplay::uncle_fishing_system,
             gameplay::fish_escape_system,
-            gameplay::remove_fish_from_basket,  // NEW: R key to remove fish
-            gameplay::cash_out_selected_uncle,
-            gameplay::cash_out_all_uncles,
             gameplay::cooldown_update_system,
-            day_night::day_night_cycle_system,   // NEW: Time progression
-        ))
-        // Update systems - UI
+        ).in_set(GameSet::Simulation))
+        .add_systems(Update, (
+            (
+                gameplay::cash_out_selected_uncle,
+                gameplay::cash_out_all_uncles,
+                ui::handle_cash_out_button,
+                ui::handle_cash_out_all_button,
+            ),
+            gameplay::log_gameplay_events,
+        ).chain().in_set(GameSet::EventsAndResolution))
         .add_systems(Update, (
             ui::update_ui_system,
             ui::update_basket_display,
             ui::update_basket_value_display,
-            ui::handle_uncle_selection,
-            ui::handle_cash_out_button,
-            ui::handle_cash_out_all_button,
             ui::cash_out_button_visual,
             ui::cash_out_all_button_visual,
             ui::uncle_button_visual,
-            ui::handle_new_world,
-            day_night::update_day_night_ui,     // NEW: Day/Night UI updates
-        ))
+            day_night::update_day_night_ui,
+        ).in_set(GameSet::UiSync))
         .run();
 }
