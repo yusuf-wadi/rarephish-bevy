@@ -494,8 +494,9 @@ impl LoreTag {
     }
 }
 
-/// Haul Multiplier for selling these fish together: +15% per fish, and +50%
-/// when 3+ of them share a lore tag (returned so the UI can name it).
+/// Haul Multiplier for selling these fish together: +15% for each fish after
+/// the first (one fish sells at 1.0x), and +50% when 3+ of them share a lore
+/// tag (returned so the UI can name it).
 pub fn haul_multiplier(fish: &[Fish]) -> (f32, Option<LoreTag>) {
     use crate::constants::*;
     let mut best: Option<(LoreTag, usize)> = None;
@@ -506,7 +507,8 @@ pub fn haul_multiplier(fish: &[Fish]) -> (f32, Option<LoreTag>) {
         }
     }
     let combo = best.filter(|(_, n)| *n >= HAUL_TAG_MIN).map(|(t, _)| t);
-    let mult = 1.0 + HAUL_PER_FISH * fish.len() as f32 + if combo.is_some() { HAUL_TAG_BONUS } else { 0.0 };
+    let extra = fish.len().saturating_sub(1) as f32;
+    let mult = 1.0 + HAUL_PER_FISH * extra + if combo.is_some() { HAUL_TAG_BONUS } else { 0.0 };
     (mult, combo)
 }
 
