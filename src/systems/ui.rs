@@ -5,7 +5,10 @@ use crate::art::fish::{FishSprites, SPRITE_H, SPRITE_W};
 use crate::components::*;
 use crate::data_loader::PartCatalog;
 use crate::constants::*;
-use crate::resources::{BuildSelection, DayNightCycle, FishDex, GameState, SelectedBuild, ShrimpMarket, WorldSeed};
+use crate::resources::{
+    ActiveLoreEvent, BuildSelection, DayNightCycle, FishDex, GameState, LoreEventDirector, SelectedBuild, ShrimpMarket,
+    WorldSeed,
+};
 
 /// Top bar numbers, seed and cooldown line.
 pub fn update_ui_system(
@@ -47,13 +50,19 @@ pub fn update_basket_value_display(
     uncles_q: Query<&Uncle, With<SelectedUncleMarker>>,
     mut value_text_q: Query<&mut Text, With<CatchValueText>>,
     game_state: Res<GameState>,
+    director: Res<LoreEventDirector>,
 ) {
     let Ok(mut text) = value_text_q.get_single_mut() else { return };
+    let crash = director.cash_out_mult();
     text.sections[0].value = match uncles_q.get_single() {
         Ok(uncle) => {
             let total = uncle.basket.total_value();
-            let with_mult = (total as f32 * game_state.multiplier) as u32;
-            format!("{total}g x {:.1} = {with_mult}g", game_state.multiplier)
+            let with_mult = (total as f32 * game_state.multiplier * crash) as u32;
+            if crash < 1.0 {
+                format!("{total}g x {:.1} x {crash} crash = {with_mult}g", game_state.multiplier)
+            } else {
+                format!("{total}g x {:.1} = {with_mult}g", game_state.multiplier)
+            }
         }
         Err(_) => "—".to_string(),
     };
@@ -250,71 +259,6 @@ pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<S
     }
 }
 
-/// Handles cash out button clicks (selected uncle only)
-pub fn handle_cash_out_button(
-    interaction_q: Query<&Interaction, (Changed<Interaction>, With<CashOutButton>)>,
-    mut uncles_q: Query<&mut Uncle, With<SelectedUncleMarker>>,
-    mut game_state: ResMut<GameState>,
-) {
-    for interaction in interaction_q.iter() {
-        if *interaction == Interaction::Pressed {
-            if game_state.cash_out_cooldown > 0.0 {
-                continue;
-            }
-
-            // Cash out selected uncle if any
-            if let Ok(mut uncle) = uncles_q.get_single_mut() {
-                if uncle.basket.fish.is_empty() {
-                    continue;
-                }
-
-                let caught_fish = uncle.basket.cash_out();
-                let total_value: u32 = caught_fish.iter().map(|f| f.value).sum();
-                let gold_earned = (total_value as f32 * game_state.multiplier) as u32;
-
-                game_state.gold += gold_earned;
-                game_state.fish_count += caught_fish.len() as u32;
-                game_state.multiplier = (game_state.multiplier + 0.1).min(5.0);
-                game_state.cash_out_cooldown = 30.0;
-            }
-        }
-    }
-}
-
-/// Handles cash out ALL button clicks
-pub fn handle_cash_out_all_button(
-    interaction_q: Query<&Interaction, (Changed<Interaction>, With<CashOutAllButton>)>,
-    mut uncles_q: Query<&mut Uncle>,
-    mut game_state: ResMut<GameState>,
-) {
-    for interaction in interaction_q.iter() {
-        if *interaction == Interaction::Pressed {
-            if game_state.cash_out_cooldown > 0.0 {
-                continue;
-            }
-
-            let mut total_fish = 0;
-            let mut total_value = 0;
-
-            for mut uncle in uncles_q.iter_mut() {
-                if !uncle.basket.fish.is_empty() {
-                    let caught_fish = uncle.basket.cash_out();
-                    total_fish += caught_fish.len();
-                    total_value += caught_fish.iter().map(|f| f.value).sum::<u32>();
-                }
-            }
-
-            if total_fish > 0 {
-                let gold_earned = (total_value as f32 * game_state.multiplier) as u32;
-                game_state.gold += gold_earned;
-                game_state.fish_count += total_fish as u32;
-                game_state.multiplier = (game_state.multiplier + 0.1).min(5.0);
-                game_state.cash_out_cooldown = 30.0;
-            }
-        }
-    }
-}
-
 fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -> (Color, Color) {
     if !ready {
         return (RAISED, BORDER);
@@ -433,7 +377,7 @@ pub fn update_shrimp_market_ui(
     let last = market.price_history.len().saturating_sub(1);
     for (bar, mut style, mut bg) in bars.iter_mut() {
         let Some(&p) = market.price_history.get(bar.0) else { continue };
-        let t = (p - SHRIMP_PRICE_MIN) / (SHRIMP_PRICE_MAX - SHRIMP_PRICE_MIN);
+        let t = ((p - SHRIMP_PRICE_MIN) / (SHRIMP_PRICE_MAX - SHRIMP_PRICE_MIN)).clamp(0.0, 1.0);
         style.height = Val::Percent(12.0 + 88.0 * t);
         *bg = if bar.0 == last { GOLD } else if t > 0.5 { palette::color(SHALLOW[1]) } else { BORDER }.into();
     }
@@ -510,4 +454,56 @@ pub fn update_fishdex_display(
         catalog.combination_count(),
         best,
     );
+}
+
+/// Lore banner: icon, title and detail for the running event, and a bar for
+/// the time left in it (or, when calm, the time until the next one).
+pub fn update_lore_banner(
+    director: Res<LoreEventDirector>,
+    ui: Res<UiAssets>,
+    mut icon_q: Query<&mut UiImage, With<LoreIcon>>,
+    mut texts: ParamSet<(Query<&mut Text, With<LoreTitleText>>, Query<&mut Text, With<LoreDetailText>>)>,
+    mut fill_q: Query<(&mut Style, &mut BackgroundColor), With<LoreBarFill>>,
+    mut banner_q: Query<&mut BorderColor, With<LoreBanner>>,
+) {
+    let event = director.current_event;
+    let accent = palette::color(crate::art::lore::accent(event));
+    let calm = event == ActiveLoreEvent::None;
+    let left = director.seconds_left();
+
+    if let Ok(mut image) = icon_q.get_single_mut() {
+        let want = &ui.lore_icons[&event];
+        if image.texture != *want {
+            image.texture = want.clone();
+        }
+    }
+    if let Ok(mut t) = texts.p0().get_single_mut() {
+        let title = if calm {
+            format!("{} · next event in {:.0}s", event.title(), left.ceil())
+        } else {
+            format!("{} · {:.0}s", event.title(), left.ceil())
+        };
+        if t.sections[0].value != title {
+            t.sections[0].value = title;
+        }
+        t.sections[0].style.color = accent;
+    }
+    if let Ok(mut t) = texts.p1().get_single_mut() {
+        if t.sections[0].value != event.detail() {
+            t.sections[0].value = event.detail().to_string();
+        }
+    }
+    if let Ok((mut style, mut bg)) = fill_q.get_single_mut() {
+        let total = if calm {
+            director.next_event_cooldown.duration().as_secs_f32()
+        } else {
+            director.event_timer.duration().as_secs_f32()
+        };
+        let frac = if total > 0.0 { left / total } else { 0.0 };
+        style.width = Val::Percent(frac.clamp(0.0, 1.0) * 100.0);
+        *bg = if calm { BORDER } else { accent }.into();
+    }
+    if let Ok(mut border) = banner_q.get_single_mut() {
+        *border = if calm { BORDER } else { accent }.into();
+    }
 }

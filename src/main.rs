@@ -50,6 +50,7 @@ fn main() {
         .init_resource::<WorldSeed>()
         .init_resource::<SelectedBuild>()
         .init_resource::<ShrimpMarket>()
+        .init_resource::<LoreEventDirector>()
         .init_resource::<DayNightCycle>()
         .init_resource::<FishDex>()
         .init_resource::<art::fish::FishSprites>()
@@ -74,6 +75,7 @@ fn main() {
             ui::uncle_hotkeys,
             ui::handle_new_world,
             gameplay::shrimp_market_input,
+            (save::save_load_hotkeys, save::apply_pending_load).chain(),
         ).in_set(GameSet::Input))
         .add_systems(Update, (
             day_night::day_night_cycle_system,
@@ -83,13 +85,12 @@ fn main() {
             gameplay::shrimp_production_system,
             gameplay::shrimp_price_system,
             gameplay::chum_buff_system,
+            gameplay::lore_event_director_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
                 gameplay::cash_out_selected_uncle,
                 gameplay::cash_out_all_uncles,
-                ui::handle_cash_out_button,
-                ui::handle_cash_out_all_button,
                 gameplay::update_fishdex_system,
             ),
             gameplay::log_gameplay_events,
@@ -102,6 +103,8 @@ fn main() {
             ui::uncle_button_visual,
             ui::update_fishdex_display,
             ui::update_shrimp_market_ui,
+            ui::update_lore_banner,
+            tilemap::update_lore_tint,
             day_night::update_day_night_ui,
             tilemap::update_day_tint,
             gameplay::update_uncle_badges,

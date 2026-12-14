@@ -1,0 +1,348 @@
+//! Save and load (F5 / F9) to `saves/rarephish.ron`.
+//!
+//! The map isn't stored: it's rebuilt from the world seed, then the RNG is
+//! moved to the saved stream position so catches carry on deterministically.
+
+use std::path::{Path, PathBuf};
+use bevy::prelude::*;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use serde::{Deserialize, Serialize};
+use crate::art::{palette, UiAssets, WorldArt};
+use crate::components::{Fish, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
+use crate::constants::*;
+use crate::resources::{
+    ActiveLoreEvent, DayNightCycle, FishDex, GameState, LoreEventDirector, ShrimpMarket, WorldSeed,
+};
+use crate::systems::gameplay::{choose_facing, spawn_shrimp_pond, spawn_uncle};
+use crate::systems::tilemap::{spawn_world, tile_world_pos};
+
+pub const SAVE_VERSION: u32 = 1;
+
+pub fn save_path() -> PathBuf {
+    PathBuf::from("saves").join("rarephish.ron")
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct SaveGame {
+    pub version: u32,
+    pub seed: u64,
+    /// ChaCha stream position, as a decimal string (it's a u128).
+    pub rng_word_pos: String,
+    pub gold: u32,
+    pub fish_sold: u32,
+    pub multiplier: f32,
+    pub cash_out_cooldown: f32,
+    pub day: DaySave,
+    pub fishdex: Vec<String>,
+    pub best_catch: Option<(String, u32)>,
+    pub market: MarketSave,
+    pub lore: LoreSave,
+    pub uncles: Vec<UncleSave>,
+    pub ponds: Vec<PondSave>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct DaySave {
+    pub time_elapsed: f32,
+    pub day_progress: f32,
+    pub day_number: u32,
+    pub is_day: bool,
+    pub cashouts_remaining: u32,
+    pub max_cashouts_per_day: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct MarketSave {
+    pub biomass_tons: f32,
+    pub index_v3_price: f32,
+    pub chum_buff_remaining: f32,
+    pub price_history: Vec<f32>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct LoreSave {
+    pub current_event: ActiveLoreEvent,
+    pub event_elapsed: f32,
+    pub cooldown_total: f32,
+    pub cooldown_elapsed: f32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct UncleSave {
+    pub uncle_type: UncleType,
+    pub x: usize,
+    pub y: usize,
+    pub basket: Vec<Fish>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct PondSave {
+    pub x: usize,
+    pub y: usize,
+    pub euro_shrimp_units: u32,
+}
+
+pub fn write_save(save: &SaveGame, path: &Path) -> Result<(), String> {
+    let text = ron::ser::to_string_pretty(save, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+pub fn read_save(path: &Path) -> Result<SaveGame, String> {
+    let text = std::fs::read_to_string(path).map_err(|_| "no save file yet".to_string())?;
+    let save: SaveGame = ron::from_str(&text).map_err(|e| format!("save file is damaged: {e}"))?;
+    if save.version != SAVE_VERSION {
+        return Err(format!("save version {} isn't supported", save.version));
+    }
+    Ok(save)
+}
+
+/// A save read from disk, waiting to be applied this frame.
+#[derive(Resource)]
+pub struct PendingLoad(pub SaveGame);
+
+fn set_status(status_q: &mut Query<&mut Text, With<SaveStatusText>>, message: String, ok: bool) {
+    if let Ok(mut t) = status_q.get_single_mut() {
+        t.sections[0].value = message;
+        t.sections[0].style.color = if ok { palette::GOOD } else { palette::ALERT };
+    }
+}
+
+/// F5 writes a save; F9 reads one and queues it for `apply_pending_load`.
+#[allow(clippy::too_many_arguments)]
+pub fn save_load_hotkeys(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    world_seed: Res<WorldSeed>,
+    game_state: Res<GameState>,
+    day_night: Res<DayNightCycle>,
+    fishdex: Res<FishDex>,
+    market: Res<ShrimpMarket>,
+    director: Res<LoreEventDirector>,
+    uncles_q: Query<&Uncle>,
+    ponds_q: Query<&ShrimpPond>,
+    mut status_q: Query<&mut Text, With<SaveStatusText>>,
+) {
+    if keyboard.just_pressed(KeyCode::F5) {
+        let mut signatures: Vec<String> = fishdex.discovered_signatures.iter().cloned().collect();
+        signatures.sort();
+        let save = SaveGame {
+            version: SAVE_VERSION,
+            seed: world_seed.seed,
+            rng_word_pos: world_seed.rng.get_word_pos().to_string(),
+            gold: game_state.gold,
+            fish_sold: game_state.fish_count,
+            multiplier: game_state.multiplier,
+            cash_out_cooldown: game_state.cash_out_cooldown,
+            day: DaySave {
+                time_elapsed: day_night.time_elapsed,
+                day_progress: day_night.day_progress,
+                day_number: day_night.day_number,
+                is_day: day_night.is_day,
+                cashouts_remaining: day_night.cashouts_remaining,
+                max_cashouts_per_day: day_night.max_cashouts_per_day,
+            },
+            fishdex: signatures,
+            best_catch: fishdex.best_catch.clone(),
+            market: MarketSave {
+                biomass_tons: market.biomass_tons,
+                index_v3_price: market.index_v3_price,
+                chum_buff_remaining: market.chum_buff_remaining,
+                price_history: market.price_history.iter().copied().collect(),
+            },
+            lore: LoreSave {
+                current_event: director.current_event,
+                event_elapsed: director.event_timer.elapsed_secs(),
+                cooldown_total: director.next_event_cooldown.duration().as_secs_f32(),
+                cooldown_elapsed: director.next_event_cooldown.elapsed_secs(),
+            },
+            uncles: uncles_q
+                .iter()
+                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone() })
+                .collect(),
+            ponds: ponds_q
+                .iter()
+                .map(|p| PondSave { x: p.x, y: p.y, euro_shrimp_units: p.euro_shrimp_units })
+                .collect(),
+        };
+        match write_save(&save, &save_path()) {
+            Ok(()) => {
+                println!("💾 Saved to {}", save_path().display());
+                set_status(&mut status_q, format!("Saved · day {} {}", day_night.day_number, day_night.time_string()), true);
+            }
+            Err(e) => set_status(&mut status_q, format!("Save failed: {e}"), false),
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::F9) {
+        match read_save(&save_path()) {
+            Ok(save) => commands.insert_resource(PendingLoad(save)),
+            Err(e) => set_status(&mut status_q, format!("Load failed: {e}"), false),
+        }
+    }
+}
+
+/// Swaps the running game for a queued save: map from the seed, then uncles,
+/// ponds and every resource.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_pending_load(
+    pending: Option<Res<PendingLoad>>,
+    mut commands: Commands,
+    mut world_seed: ResMut<WorldSeed>,
+    mut images: ResMut<Assets<Image>>,
+    ui: Res<UiAssets>,
+    world_art: Res<WorldArt>,
+    mut state: ParamSet<(ResMut<GameState>, ResMut<DayNightCycle>, ResMut<FishDex>, ResMut<ShrimpMarket>, ResMut<LoreEventDirector>)>,
+    old_q: Query<Entity, Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>)>>,
+    mut status_q: Query<&mut Text, With<SaveStatusText>>,
+) {
+    let Some(pending) = pending else { return };
+    let save = pending.0.clone();
+    commands.remove_resource::<PendingLoad>();
+
+    for e in old_q.iter() {
+        commands.entity(e).despawn_recursive();
+    }
+
+    // Same seed, same map. Then jump the RNG to where the save left it.
+    world_seed.seed = save.seed;
+    world_seed.rng = ChaCha8Rng::seed_from_u64(save.seed);
+    let tiles = spawn_world(&mut commands, &mut world_seed, &mut images);
+    if let Ok(pos) = save.rng_word_pos.parse::<u128>() {
+        world_seed.rng.set_word_pos(pos);
+    }
+
+    let in_bounds = |x: usize, y: usize| y < tiles.len() && x < tiles[y].len();
+    for u in &save.uncles {
+        if !in_bounds(u.x, u.y) {
+            continue;
+        }
+        let is_water = |x: i32, y: i32| {
+            x >= 0 && y >= 0 && in_bounds(x as usize, y as usize) && tiles[y as usize][x as usize] == TileType::Water
+        };
+        let facing = choose_facing(u.x, u.y, is_water);
+        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone());
+    }
+    for p in &save.ponds {
+        if !in_bounds(p.x, p.y) {
+            continue;
+        }
+        spawn_shrimp_pond(&mut commands, &world_art, tile_world_pos(p.x, p.y), p.x, p.y, p.euro_shrimp_units);
+    }
+
+    {
+        let mut gs = state.p0();
+        gs.gold = save.gold;
+        gs.fish_count = save.fish_sold;
+        gs.multiplier = save.multiplier;
+        gs.cash_out_cooldown = save.cash_out_cooldown;
+    }
+    {
+        let mut day = state.p1();
+        day.time_elapsed = save.day.time_elapsed;
+        day.day_progress = save.day.day_progress;
+        day.day_number = save.day.day_number;
+        day.is_day = save.day.is_day;
+        day.cashouts_remaining = save.day.cashouts_remaining;
+        day.max_cashouts_per_day = save.day.max_cashouts_per_day;
+    }
+    {
+        let mut dex = state.p2();
+        dex.discovered_signatures = save.fishdex.iter().cloned().collect();
+        dex.best_catch = save.best_catch.clone();
+    }
+    {
+        let mut market = state.p3();
+        *market = ShrimpMarket::default();
+        market.biomass_tons = save.market.biomass_tons;
+        market.index_v3_price = save.market.index_v3_price;
+        market.chum_buff_remaining = save.market.chum_buff_remaining;
+        if !save.market.price_history.is_empty() {
+            market.price_history = save.market.price_history.iter().copied().collect();
+        }
+    }
+    {
+        let mut director = state.p4();
+        *director = LoreEventDirector::default();
+        director.current_event = save.lore.current_event;
+        director.event_timer = Timer::from_seconds(LORE_EVENT_SECONDS, TimerMode::Once);
+        director.event_timer.set_elapsed(std::time::Duration::from_secs_f32(save.lore.event_elapsed.max(0.0)));
+        director.next_event_cooldown = Timer::from_seconds(save.lore.cooldown_total.max(0.1), TimerMode::Once);
+        director.next_event_cooldown.set_elapsed(std::time::Duration::from_secs_f32(save.lore.cooldown_elapsed.max(0.0)));
+    }
+
+    println!("📂 Loaded {} (seed {})", save_path().display(), save.seed);
+    set_status(&mut status_q, format!("Loaded · day {}", save.day.day_number), true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> SaveGame {
+        SaveGame {
+            version: SAVE_VERSION,
+            seed: 42,
+            rng_word_pos: u128::MAX.to_string(),
+            gold: 321,
+            fish_sold: 9,
+            multiplier: 1.3,
+            cash_out_cooldown: 2.5,
+            day: DaySave {
+                time_elapsed: 10.0,
+                day_progress: 0.4,
+                day_number: 3,
+                is_day: true,
+                cashouts_remaining: 0,
+                max_cashouts_per_day: 1,
+            },
+            fishdex: vec!["a:b:c:d".into()],
+            best_catch: Some(("Fish".into(), 30)),
+            market: MarketSave { biomass_tons: 12.5, index_v3_price: 80.0, chum_buff_remaining: 4.0, price_history: vec![6.0, 80.0] },
+            lore: LoreSave {
+                current_event: ActiveLoreEvent::RotterdamCodingShrimp,
+                event_elapsed: 5.0,
+                cooldown_total: 60.0,
+                cooldown_elapsed: 60.0,
+            },
+            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![] }],
+            ponds: vec![PondSave { x: 7, y: 8, euro_shrimp_units: 1 }],
+        }
+    }
+
+    #[test]
+    fn save_round_trips_through_ron_on_disk() {
+        let dir = std::env::temp_dir().join(format!("rarephish-test-{}", std::process::id()));
+        let path = dir.join("save.ron");
+        let save = sample();
+        write_save(&save, &path).unwrap();
+        assert_eq!(read_save(&path).unwrap(), save);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn rng_resumes_from_saved_position() {
+        use rand::Rng;
+        let mut a = ChaCha8Rng::seed_from_u64(9);
+        for _ in 0..1000 {
+            a.gen::<u32>();
+        }
+        let pos = a.get_word_pos().to_string();
+        let mut b = ChaCha8Rng::seed_from_u64(9);
+        b.set_word_pos(pos.parse().unwrap());
+        assert_eq!(a.gen::<u64>(), b.gen::<u64>());
+    }
+
+    #[test]
+    fn rejects_missing_and_foreign_saves() {
+        assert!(read_save(Path::new("definitely/not/here.ron")).is_err());
+        let dir = std::env::temp_dir().join(format!("rarephish-test-v-{}", std::process::id()));
+        let path = dir.join("save.ron");
+        write_save(&SaveGame { version: 99, ..sample() }, &path).unwrap();
+        assert!(read_save(&path).unwrap_err().contains("version"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

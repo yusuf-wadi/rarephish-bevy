@@ -6,7 +6,7 @@ use crate::art::WorldArt;
 use crate::components::{ChumButton, SellShrimpButton, ShrimpPond};
 use crate::constants::*;
 use crate::events::{ChumBlockedEvent, ChumDeployedEvent, ShrimpSoldEvent};
-use crate::resources::{GameState, ShrimpMarket, WorldSeed};
+use crate::resources::{ActiveLoreEvent, GameState, LoreEventDirector, ShrimpMarket, WorldSeed};
 
 /// Each pond adds biomass on its harvest tick, and its shrimp shuffle about.
 pub fn shrimp_production_system(
@@ -29,13 +29,19 @@ pub fn shrimp_production_system(
     }
 }
 
-/// The Index V3 price takes a seeded step every SHRIMP_PRICE_TICK_SECONDS.
+/// The Index V3 price takes a seeded step every SHRIMP_PRICE_TICK_SECONDS,
+/// except while Rotterdam Coding Shrimp pins it.
 pub fn shrimp_price_system(
     mut market: ResMut<ShrimpMarket>,
     mut world_seed: ResMut<WorldSeed>,
+    director: Res<LoreEventDirector>,
     time: Res<Time>,
 ) {
     market.price_tick_timer.tick(time.delta());
+    // Rotterdam holds the price at its spike until the event ends.
+    if director.is(ActiveLoreEvent::RotterdamCodingShrimp) {
+        return;
+    }
     for _ in 0..market.price_tick_timer.times_finished_this_tick() {
         market.step_price(&mut world_seed.rng);
     }

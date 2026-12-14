@@ -104,6 +104,7 @@ fn small_label(value: &str, ui: &UiAssets) -> TextBundle {
 
 pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
     let ui = ui.into_inner();
+    spawn_lore_banner(&mut commands, ui);
     commands
         .spawn(NodeBundle {
             style: Style {
@@ -131,6 +132,76 @@ pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
                 spawn_hire_panel(main, ui);
                 main.spawn(spacer()); // the board shows through here
                 spawn_basket_panel(main, ui);
+            });
+        });
+}
+
+/// Lore event strip under the board: icon, title, what it does, time left.
+fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
+    use crate::resources::ActiveLoreEvent;
+    // The board frame spans x 266..1058 and ends at y 793 (see setup_camera).
+    commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(266.0),
+                    top: Val::Px(808.0),
+                    width: Val::Px(792.0),
+                    height: Val::Px(68.0),
+                    padding: UiRect::new(Val::Px(14.0), Val::Px(16.0), Val::Px(8.0), Val::Px(8.0)),
+                    column_gap: Val::Px(14.0),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                background_color: PANEL.into(),
+                border_color: BORDER.into(),
+                border_radius: BorderRadius::all(Val::Px(14.0)),
+                ..default()
+            },
+            LoreBanner,
+        ))
+        .with_children(|bar| {
+            bar.spawn(NodeBundle {
+                style: Style {
+                    width: Val::Px(48.0),
+                    height: Val::Px(48.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                background_color: BG.into(),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
+                ..default()
+            })
+            .with_children(|well| {
+                well.spawn((icon(&ui.lore_icons[&ActiveLoreEvent::None], 36.0, 36.0), LoreIcon));
+            });
+            bar.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(5.0), flex_grow: 1.0, ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn((text(ActiveLoreEvent::None.title(), &ui.display, 16.0, TEXT_MUTED), LoreTitleText));
+                col.spawn((text(ActiveLoreEvent::None.detail(), &ui.body, 11.0, TEXT_MAIN), LoreDetailText));
+                col.spawn(NodeBundle {
+                    style: Style { height: Val::Px(4.0), ..default() },
+                    background_color: BG.into(),
+                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                    ..default()
+                })
+                .with_children(|track| {
+                    track.spawn((
+                        NodeBundle {
+                            style: Style { width: Val::Percent(0.0), ..default() },
+                            background_color: BORDER.into(),
+                            border_radius: BorderRadius::all(Val::Px(2.0)),
+                            ..default()
+                        },
+                        LoreBarFill,
+                    ));
+                });
             });
         });
 }
@@ -226,6 +297,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             10.0,
             TEXT_MUTED,
         ));
+        side.spawn((text("F5 save · F9 load", &ui.body, 10.0, BORDER), SaveStatusText));
     });
 }
 

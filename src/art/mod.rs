@@ -5,6 +5,7 @@ pub mod canvas;
 pub mod fish;
 pub mod fishing;
 pub mod icons;
+pub mod lore;
 pub mod palette;
 pub mod pixel;
 pub mod shrimp;
@@ -14,6 +15,7 @@ pub mod uncles;
 use std::collections::HashMap;
 use bevy::prelude::*;
 use crate::components::UncleType;
+use crate::resources::ActiveLoreEvent;
 
 /// Fonts and generated textures, built once at startup.
 #[derive(Resource)]
@@ -32,6 +34,7 @@ pub struct UiAssets {
     pub pond: Handle<Image>,
     pub shrimp: Handle<Image>,
     pub chum: Handle<Image>,
+    pub lore_icons: HashMap<ActiveLoreEvent, Handle<Image>>,
 }
 
 /// Board art shared by every uncle.
@@ -88,5 +91,10 @@ pub fn load_ui_assets(
         pond: images.add(shrimp::pond_frames()[0].clone()),
         shrimp: images.add(shrimp::shrimp_icon()),
         chum: images.add(shrimp::chum_icon()),
+        lore_icons: [ActiveLoreEvent::None]
+            .into_iter()
+            .chain(ActiveLoreEvent::ALL)
+            .map(|e| (e, images.add(lore::icon(e))))
+            .collect(),
     });
 }

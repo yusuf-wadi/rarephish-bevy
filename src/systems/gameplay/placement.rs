@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use crate::components::{SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
+use crate::components::{Fish, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
 use crate::events::ShrimpPondBuiltEvent;
@@ -22,7 +22,9 @@ pub fn choose_facing(x: usize, y: usize, is_water: impl Fn(i32, i32) -> bool) ->
 }
 
 /// Spawns an uncle on a tile: sprite, rod/line overlay and basket badge.
-fn spawn_uncle(
+/// `basket` restores fish from a save; new hires pass an empty Vec.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_uncle(
     commands: &mut Commands,
     ui: &UiAssets,
     world_art: &WorldArt,
@@ -31,8 +33,9 @@ fn spawn_uncle(
     tile_x: usize,
     tile_y: usize,
     facing: IVec2,
+    basket: Vec<Fish>,
 ) {
-    let uncle = Uncle {
+    let mut uncle = Uncle {
         uncle_type,
         x: tile_x,
         y: tile_y,
@@ -42,6 +45,8 @@ fn spawn_uncle(
         ),
         basket: UncleBasket::new(uncle_type.basket_capacity()),
     };
+    uncle.basket.fish = basket;
+    let badge_text = format!("{}/{}", uncle.basket.fish.len(), uncle.basket.capacity);
 
     commands
         .spawn((
@@ -83,7 +88,7 @@ fn spawn_uncle(
                     badge.spawn((
                         Text2dBundle {
                             text: Text::from_section(
-                                format!("0/{}", uncle_type.basket_capacity()),
+                                badge_text,
                                 TextStyle { font: ui.display.clone(), font_size: 16.0, color: palette::GOLD },
                             ),
                             transform: Transform::from_xyz(0.0, 1.0, 0.1),
@@ -96,12 +101,19 @@ fn spawn_uncle(
 }
 
 /// Digs a shrimp pond on a steppe tile.
-fn spawn_shrimp_pond(commands: &mut Commands, world_art: &WorldArt, tile_pos: Vec2, x: usize, y: usize) {
+pub(crate) fn spawn_shrimp_pond(
+    commands: &mut Commands,
+    world_art: &WorldArt,
+    tile_pos: Vec2,
+    x: usize,
+    y: usize,
+    euro_shrimp_units: u32,
+) {
     commands.spawn((
         ShrimpPond {
             x,
             y,
-            euro_shrimp_units: SHRIMP_POND_UNITS,
+            euro_shrimp_units,
             harvest_timer: Timer::from_seconds(SHRIMP_HARVEST_SECONDS, TimerMode::Repeating),
         },
         SpriteBundle {
@@ -174,7 +186,14 @@ pub fn handle_board_click(
                 return;
             }
             game_state.gold -= SHRIMP_POND_COST;
-            spawn_shrimp_pond(&mut commands, &world_art, tile_transform.translation.truncate(), tile.x, tile.y);
+            spawn_shrimp_pond(
+                &mut commands,
+                &world_art,
+                tile_transform.translation.truncate(),
+                tile.x,
+                tile.y,
+                SHRIMP_POND_UNITS,
+            );
             pond_built.send(ShrimpPondBuiltEvent { x: tile.x, y: tile.y, cost: SHRIMP_POND_COST });
             return;
         }
@@ -207,6 +226,7 @@ pub fn handle_board_click(
         tile.x,
         tile.y,
         facing,
+        Vec::new(),
     );
 }
 

@@ -44,6 +44,23 @@ pub const CHUM_COST_TONS: f32 = 50.0;
 pub const CHUM_LUCK_BONUS: f32 = 0.85;
 pub const CHUM_DURATION_SECONDS: f32 = 15.0;
 
+// === Lore events ===
+/// Calm time before the first event of a run.
+pub const LORE_FIRST_EVENT_SECONDS: f32 = 60.0;
+/// Calm time between events, rolled from this range.
+pub const LORE_COOLDOWN_MIN: f32 = 50.0;
+pub const LORE_COOLDOWN_MAX: f32 = 100.0;
+pub const LORE_EVENT_SECONDS: f32 = 20.0;
+/// Boot Market Crash: fish cash-outs pay this fraction.
+pub const BOOT_CRASH_VALUE_MULT: f32 = 0.5;
+/// Zara Wind Maxing Storm: uncles fish slower and fish slip away more.
+pub const STORM_CATCH_SPEED_MULT: f32 = 0.6;
+pub const STORM_ESCAPE_MULT: f32 = 1.15;
+/// Ghost Army Counterattack: uncles fish twice as fast.
+pub const GHOST_ARMY_CATCH_SPEED_MULT: f32 = 2.0;
+/// Rotterdam Coding Shrimp: the Index V3 price is pinned here.
+pub const ROTTERDAM_SHRIMP_PRICE: f32 = 80.0;
+
 // === Modular fish ===
 // Part tables live in assets/data/fish_parts.ron.
 /// Gold value of a fish whose part multipliers are all 1.0.

@@ -2,9 +2,9 @@ use bevy::prelude::*;
 use rand::Rng;
 use crate::art::palette::{color, WOOD};
 use crate::art::terrain;
-use crate::components::{DayTint, Tile, TileType, Uncle, WorldBoard};
+use crate::components::{DayTint, LoreTint, Tile, TileType, Uncle, WorldBoard};
 use crate::constants::*;
-use crate::resources::{DayNightCycle, WorldSeed};
+use crate::resources::{ActiveLoreEvent, DayNightCycle, LoreEventDirector, WorldSeed};
 
 /// Wooden board frame around the map.
 const FRAME_OUTER: Color = color(WOOD[1]);
@@ -85,7 +85,12 @@ pub fn tile_world_pos(x: usize, y: usize) -> Vec2 {
     )
 }
 
-fn spawn_world(commands: &mut Commands, world_seed: &mut WorldSeed, images: &mut Assets<Image>) {
+/// Rolls and spawns the map from the seed's RNG; returns the tile grid.
+pub(crate) fn spawn_world(
+    commands: &mut Commands,
+    world_seed: &mut WorldSeed,
+    images: &mut Assets<Image>,
+) -> Vec<Vec<TileType>> {
     let tile_types = classify_tiles(&roll_water_grid(world_seed));
     let center = board_center();
 
@@ -123,6 +128,7 @@ fn spawn_world(commands: &mut Commands, world_seed: &mut WorldSeed, images: &mut
             WorldBoard,
         ));
     }
+    tile_types
 }
 
 pub fn generate_tilemap(
@@ -130,7 +136,7 @@ pub fn generate_tilemap(
     mut world_seed: ResMut<WorldSeed>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    spawn_world(&mut commands, &mut world_seed, &mut images);
+    let _ = spawn_world(&mut commands, &mut world_seed, &mut images);
 
     // Day/night wash over the board (above uncles, below the UI).
     let center = board_center();
@@ -142,6 +148,39 @@ pub fn generate_tilemap(
         },
         DayTint,
     ));
+    // Weather wash for lore events (storm gloom, ghostly green).
+    commands.spawn((
+        SpriteBundle {
+            sprite: Sprite { color: Color::NONE, custom_size: Some(board_size()), ..default() },
+            transform: Transform::from_xyz(center.x, center.y, 8.5),
+            ..default()
+        },
+        LoreTint,
+    ));
+}
+
+/// Fades the lore wash toward the running event's color.
+pub fn update_lore_tint(
+    director: Res<LoreEventDirector>,
+    time: Res<Time>,
+    mut tint_q: Query<&mut Sprite, With<LoreTint>>,
+) {
+    let Ok(mut sprite) = tint_q.get_single_mut() else { return };
+    let target = match director.current_event {
+        ActiveLoreEvent::ZaraWindMaxingStorm => Color::srgba(0.10, 0.14, 0.26, 0.30),
+        ActiveLoreEvent::GhostArmyCounterattack => Color::srgba(0.55, 0.90, 0.60, 0.12),
+        ActiveLoreEvent::RotterdamCodingShrimp => Color::srgba(0.94, 0.50, 0.42, 0.10),
+        _ => Color::srgba(0.0, 0.0, 0.0, 0.0),
+    };
+    let t = (time.delta_seconds() * 2.0).min(1.0);
+    let a = sprite.color.to_srgba();
+    let b = target.to_srgba();
+    sprite.color = Color::srgba(
+        a.red + (b.red - a.red) * t,
+        a.green + (b.green - a.green) * t,
+        a.blue + (b.blue - a.blue) * t,
+        a.alpha + (b.alpha - a.alpha) * t,
+    );
 }
 
 /// New World despawns the map; this paints a fresh one from the new seed.
@@ -159,7 +198,7 @@ pub fn regenerate_world_if_empty(
     for e in old_board.iter() {
         commands.entity(e).despawn_recursive();
     }
-    spawn_world(&mut commands, &mut world_seed, &mut images);
+    let _ = spawn_world(&mut commands, &mut world_seed, &mut images);
 }
 
 /// Indigo at night, a warm wash at dawn and dusk, clear by day.

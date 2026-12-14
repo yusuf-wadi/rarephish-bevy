@@ -89,6 +89,18 @@ pub struct ChumBlockedEvent {
     pub tons_needed: f32,
 }
 
+/// A lore event began.
+#[derive(Event, Clone, Debug)]
+pub struct LoreEventStarted {
+    pub event: crate::resources::ActiveLoreEvent,
+}
+
+/// A lore event ran its course.
+#[derive(Event, Clone, Debug)]
+pub struct LoreEventEnded {
+    pub event: crate::resources::ActiveLoreEvent,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -102,6 +114,8 @@ impl Plugin for GameEventsPlugin {
             .add_event::<ShrimpPondBuiltEvent>()
             .add_event::<ShrimpSoldEvent>()
             .add_event::<ChumDeployedEvent>()
-            .add_event::<ChumBlockedEvent>();
+            .add_event::<ChumBlockedEvent>()
+            .add_event::<LoreEventStarted>()
+            .add_event::<LoreEventEnded>();
     }
 }
