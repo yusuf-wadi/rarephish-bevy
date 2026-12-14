@@ -257,6 +257,7 @@ pub fn uncle_trip_system(
     mut game_state: ResMut<GameState>,
     time: Res<Time>,
     mut cash_outs: EventWriter<CashOutEvent>,
+    (demand, wind): (Res<crate::resources::MarketDemand>, Res<crate::resources::WindField>),
 ) {
     let market = market_q.get_single().ok().copied();
     for mut uncle in uncles_q.iter_mut() {
@@ -264,7 +265,7 @@ pub fn uncle_trip_system(
             continue;
         }
         let sprint = if uncle.sprinting { SPRINT_SPEED_MULT } else { 1.0 };
-        let speed = uncle.walk_speed() * uncle.mood.speed_mult() * sprint * TILE_SIZE;
+        let speed = uncle.walk_speed() * uncle.mood.speed_mult() * sprint * wind.slow(uncle.pos) * TILE_SIZE;
         let mut budget = time.delta_seconds();
         while budget > 0.0 {
             let goal = match uncle.path.first() {
@@ -301,7 +302,7 @@ pub fn uncle_trip_system(
                 let fish_count = uncle.basket.fish.len() as u32;
                 uncle.basket.cash_out();
                 if fish_count > 0 {
-                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult());
+                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
                     game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);

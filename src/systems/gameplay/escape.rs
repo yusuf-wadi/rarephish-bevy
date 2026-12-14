@@ -4,16 +4,19 @@ use rand_chacha::ChaCha8Rng;
 use crate::components::{Fish, Uncle};
 use crate::constants::*;
 use crate::events::FishEscapedEvent;
-use crate::resources::{LoreEventDirector, WorldSeed};
+use crate::resources::{LoreEventDirector, WindField, WorldSeed};
 
 /// Every basket fish ages and rolls for escape, at home and on the road. A fish
 /// that wins its roll thrashes for THRASH_SECONDS first (the basket shakes and
 /// flashes red), then breaks free unless the uncle sprints or lets it go.
 /// A sprinting uncle holds the basket tight: no rolls until they sell.
+/// A CRT-Stasis Basket ages fish at half speed; a Zara turbine's gale doubles
+/// the odds.
 pub fn fish_escape_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
     director: Res<LoreEventDirector>,
+    wind: Res<WindField>,
     time: Res<Time>,
     mut escaped_events: EventWriter<FishEscapedEvent>,
 ) {
@@ -22,19 +25,21 @@ pub fn fish_escape_system(
     for (entity, mut uncle) in uncles_q.iter_mut() {
         let tight = uncle.sprinting;
         let calm = uncle.basket.anchor_calm();
-        for fish in roll_escapes(&mut uncle.basket.fish, rng, director.escape_mult() * calm, tight, delta) {
+        let gale = if wind.gusts(uncle.pos) { TURBINE_ESCAPE_MULT } else { 1.0 };
+        let age_rate = if uncle.crt { CRT_AGE_RATE } else { 1.0 };
+        for fish in roll_escapes(&mut uncle.basket.fish, rng, director.escape_mult() * calm * gale, tight, age_rate, delta) {
             escaped_events.send(FishEscapedEvent { uncle: entity, fish });
         }
     }
 }
 
 /// One frame of escape for a basket (an uncle's or a courier's cargo). Every
-/// fish ages; unless held tight, calm fish roll to start thrashing and
-/// thrashing fish count down and break free. Returns the escapees.
-pub fn roll_escapes(fish: &mut Vec<Fish>, rng: &mut ChaCha8Rng, mult: f32, held_tight: bool, delta: f32) -> Vec<Fish> {
+/// fish ages (at `age_rate`); unless held tight, calm fish roll to start
+/// thrashing and thrashing fish count down and break free. Returns the escapees.
+pub fn roll_escapes(fish: &mut Vec<Fish>, rng: &mut ChaCha8Rng, mult: f32, held_tight: bool, age_rate: f32, delta: f32) -> Vec<Fish> {
     let mut escaped_indices = Vec::new();
     for (i, f) in fish.iter_mut().enumerate() {
-        f.time_alive += delta;
+        f.time_alive += delta * age_rate;
         if held_tight {
             continue;
         }
@@ -112,6 +117,24 @@ mod tests {
             basket.fish.push(anchor.clone());
         }
         assert_eq!(basket.anchor_calm(), 0.5);
+    }
+
+    #[test]
+    fn crt_stasis_halves_the_escalation() {
+        use rand::SeedableRng;
+        let mut rng = ChaCha8Rng::seed_from_u64(4);
+        let mut plain = vec![plain_fish(FishRarity::Rare)];
+        let mut crt = plain.clone();
+        for _ in 0..600 {
+            // mult 0 keeps them from thrashing; only ageing matters here.
+            super::roll_escapes(&mut plain, &mut rng, 0.0, false, 1.0, 0.05);
+            super::roll_escapes(&mut crt, &mut rng, 0.0, false, crate::constants::CRT_AGE_RATE, 0.05);
+        }
+        let base = crate::constants::ESCAPE_BASE;
+        let ramp = |f: &crate::components::Fish| f.calculate_escape_chance() / base - 1.0;
+        let (p, c) = (plain[0].time_alive, crt[0].time_alive);
+        assert!((p - 30.0).abs() < 0.01 && (c - 15.0).abs() < 0.01);
+        assert!(ramp(&crt[0]) < ramp(&plain[0]));
     }
 
     #[test]

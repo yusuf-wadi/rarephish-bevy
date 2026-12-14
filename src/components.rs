@@ -47,6 +47,63 @@ pub struct Uncle {
     pub boots: u8,
     /// A 5G Horse is on its way to collect this basket.
     pub awaiting_courier: bool,
+    /// CRT-Stasis Basket: fish age at half speed, so escape odds climb half as fast.
+    pub crt: bool,
+    /// When this uncle heads to market on their own.
+    pub auto: AutoDispatch,
+}
+
+/// Auto-Dispatch: when an uncle sends their own haul, set from the tile menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AutoDispatch {
+    #[default]
+    Off,
+    /// Half a basket or more.
+    Half,
+    /// A full basket.
+    Full,
+    /// A fish starts thrashing: Emergency Sprint.
+    Thrashing,
+}
+
+impl AutoDispatch {
+    pub fn next(self) -> Self {
+        match self {
+            AutoDispatch::Off => AutoDispatch::Half,
+            AutoDispatch::Half => AutoDispatch::Full,
+            AutoDispatch::Full => AutoDispatch::Thrashing,
+            AutoDispatch::Thrashing => AutoDispatch::Off,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AutoDispatch::Off => "off",
+            AutoDispatch::Half => "half basket",
+            AutoDispatch::Full => "full basket",
+            AutoDispatch::Thrashing => "sprint on thrash",
+        }
+    }
+
+    /// Whether `uncle` should go now, and whether as a sprint.
+    pub fn wants(self, uncle: &Uncle) -> Option<bool> {
+        let n = uncle.basket.fish.len();
+        let go = match self {
+            AutoDispatch::Off => false,
+            AutoDispatch::Half => n * 2 >= uncle.basket.capacity,
+            AutoDispatch::Full => uncle.basket.is_full(),
+            AutoDispatch::Thrashing => uncle.has_thrashing_fish(),
+        };
+        (go && n > 0).then_some(self == AutoDispatch::Thrashing)
+    }
+}
+
+/// Per-uncle upgrades carried through hires and saves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UncleKit {
+    pub boots: u8,
+    pub crt: bool,
+    pub auto: AutoDispatch,
 }
 
 impl Uncle {
@@ -222,16 +279,18 @@ pub enum UncleType {
     Mongolian,  // Basic: 2s, 50g, best retention, small basket
     Somali,     // Fast: 1.5s, 150g, good retention, medium basket
     Japanese,   // RareFinder: 2.5s, 300g, bonus rare, large basket
+    Bulgarian,  // Ghost Army: 2.2s, 500g, charges the G counterattack
 }
 
 impl UncleType {
-    pub const ALL: [UncleType; 3] = [UncleType::Mongolian, UncleType::Somali, UncleType::Japanese];
+    pub const ALL: [UncleType; 4] = [UncleType::Mongolian, UncleType::Somali, UncleType::Japanese, UncleType::Bulgarian];
 
     pub fn hotkey(&self) -> KeyCode {
         match self {
             UncleType::Mongolian => KeyCode::Digit1,
             UncleType::Somali => KeyCode::Digit2,
             UncleType::Japanese => KeyCode::Digit3,
+            UncleType::Bulgarian => KeyCode::Digit4,
         }
     }
 
@@ -240,6 +299,7 @@ impl UncleType {
             UncleType::Mongolian => "1",
             UncleType::Somali => "2",
             UncleType::Japanese => "3",
+            UncleType::Bulgarian => "4",
         }
     }
 
@@ -249,6 +309,7 @@ impl UncleType {
             UncleType::Mongolian => 2.0,
             UncleType::Somali => 2.6,
             UncleType::Japanese => 1.7,
+            UncleType::Bulgarian => 2.2,
         }
     }
 
@@ -257,6 +318,7 @@ impl UncleType {
             UncleType::Mongolian => 2000,
             UncleType::Somali => 1500,
             UncleType::Japanese => 2500,
+            UncleType::Bulgarian => 2200,
         }
     }
 
@@ -265,6 +327,7 @@ impl UncleType {
             UncleType::Mongolian => constants::MONGOLIAN_COST,
             UncleType::Somali => constants::SOMALI_COST,
             UncleType::Japanese => constants::JAPANESE_COST,
+            UncleType::Bulgarian => constants::BULGARIAN_COST,
         }
     }
 
@@ -274,6 +337,7 @@ impl UncleType {
             UncleType::Mongolian => 5,   // Small basket, best retention
             UncleType::Somali => 8,      // Medium basket, fast speed
             UncleType::Japanese => 12,   // Large basket, rare finder
+            UncleType::Bulgarian => 8,   // Medium basket, Ghost Army charge
         }
     }
 
@@ -282,6 +346,7 @@ impl UncleType {
             UncleType::Mongolian => "Mongolian Uncle",
             UncleType::Somali => "Somali Uncle",
             UncleType::Japanese => "Japanese Uncle",
+            UncleType::Bulgarian => "Bulgarian Uncle",
         }
     }
 
@@ -290,6 +355,7 @@ impl UncleType {
             UncleType::Mongolian => "Strong Grip",
             UncleType::Somali => "Quick Reflexes",
             UncleType::Japanese => "Rare Finder",
+            UncleType::Bulgarian => "Ghost Army",
         }
     }
 
@@ -298,6 +364,7 @@ impl UncleType {
             UncleType::Mongolian => "Best retention, small basket",
             UncleType::Somali => "Fast + good retention, medium basket",
             UncleType::Japanese => "Rare fish, large basket, weak grip",
+            UncleType::Bulgarian => "Catches charge the Ghost Army (G)",
         }
     }
 
@@ -314,6 +381,7 @@ impl UncleType {
             UncleType::Mongolian => constants::MONGOLIAN_RETENTION,
             UncleType::Somali => constants::SOMALI_RETENTION,
             UncleType::Japanese => constants::JAPANESE_RETENTION,
+            UncleType::Bulgarian => constants::BULGARIAN_RETENTION,
         }
     }
 }
@@ -635,6 +703,15 @@ pub struct LoreTint;
 #[derive(Component)]
 pub struct SaveStatusText;
 
+/// Market demand readout on the lore banner.
+#[derive(Component)]
+pub struct DemandText;
+
+/// Ghost Army meter readout on the lore banner.
+#[derive(Component)]
+pub struct GhostMeterText;
+
+
 /// What a raider is carrying home.
 #[derive(Clone, Debug)]
 pub enum RaiderLoot {
@@ -713,6 +790,12 @@ pub enum TileAction {
     PaveRoad,
     /// Buy the next level of Mongolian Fishing Boots for this uncle.
     Boots(Entity),
+    /// Fit this uncle with a CRT-Stasis Basket.
+    CrtBasket(Entity),
+    /// Step this uncle's Auto-Dispatch threshold.
+    CycleAuto(Entity),
+    /// Build a Skebob drone pad here.
+    BuildDronePad,
 }
 
 #[derive(Component)]

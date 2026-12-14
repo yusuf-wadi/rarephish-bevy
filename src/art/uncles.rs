@@ -100,11 +100,34 @@ const JAPANESE: &[&str] = &[
     "      bB bB         ",
 ];
 
+/// Black karakul shapka, a heavy moustache, a red embroidered vest.
+const BULGARIAN: &[&str] = &[
+    "",
+    "",
+    "      oooooooo      ",
+    "     ohHhHhHhHo     ",
+    "    ohhHhhHhhHho    ",
+    "   ohhhhhhhhhhhHo   ",
+    "   oHhHhHhHhHhHHo   ",
+    "",
+    "",
+    "",
+    "          mmmmmo    ",
+    "         mmmo mmo   ",
+    "",
+    "",
+    "",
+    "    dvdvd           ",
+    "    vdvd            ",
+    "    dvd             ",
+];
+
 fn overlay(uncle: UncleType) -> &'static [&'static str] {
     match uncle {
         UncleType::Mongolian => MONGOLIAN,
         UncleType::Somali => SOMALI,
         UncleType::Japanese => JAPANESE,
+        UncleType::Bulgarian => BULGARIAN,
     }
 }
 
@@ -166,6 +189,22 @@ fn japanese(ch: char) -> Option<Rgb> {
     })
 }
 
+fn bulgarian(ch: char) -> Option<Rgb> {
+    Some(match ch {
+        'h' => [0x2a, 0x22, 0x26],
+        'H' => [0x4a, 0x3e, 0x44],
+        'm' => [0x2a, 0x1c, 0x20],
+        'c' => [0xe8, 0xe0, 0xcc],
+        'C' => TEXT[1],
+        'd' => [0xb8, 0x2c, 0x30],
+        'v' => [0x2f, 0x6a, 0x3c],
+        'p' => [0x2a, 0x26, 0x34],
+        'P' => INK,
+        'k' => WOOD[0],
+        _ => return None,
+    })
+}
+
 fn shared(ch: char) -> Option<Rgb> {
     Some(match ch {
         'o' | 'e' => INK,
@@ -184,6 +223,7 @@ fn palette(uncle: UncleType, ch: char) -> Option<Rgb> {
         UncleType::Mongolian => mongolian(ch),
         UncleType::Somali => somali(ch),
         UncleType::Japanese => japanese(ch),
+        UncleType::Bulgarian => bulgarian(ch),
     };
     specific.or_else(|| shared(ch))
 }
@@ -217,7 +257,7 @@ mod tests {
 
     #[test]
     fn every_uncle_pixel_has_a_color() {
-        for uncle in [UncleType::Mongolian, UncleType::Somali, UncleType::Japanese] {
+        for uncle in UncleType::ALL {
             for (y, row) in rows(uncle).iter().enumerate() {
                 assert_eq!(row.chars().count(), WIDTH);
                 for ch in row.chars().filter(|c| *c != '.') {

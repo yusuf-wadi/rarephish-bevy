@@ -1,23 +1,33 @@
-//! Tier 2 logistics: 5G Horse couriers. A stable on the steppe keeps one
-//! horse. When a haul is sent and a horse is free, the uncle stays fishing: the
-//! horse rides out on land (faster on Steppe Roads), collects the basket, sells
-//! it at the market and rides home. Fish keep getting restless in the saddle.
+//! Couriers. Tier 2: 5G Horses. A stable on the steppe keeps one horse. When a
+//! haul is sent and a horse is free, the uncle stays fishing: the horse rides
+//! out on land (faster on Steppe Roads), collects the basket, sells it at the
+//! market and rides home. Tier 3: Skebob Air-Fryer drones fly from a drone pad
+//! in straight lines over water and ponds; they're slowed in a Zara storm.
+//! Drones get the job first. Fish keep getting restless in transit.
 
 use bevy::prelude::*;
 use crate::art::{palette, UiAssets, WorldArt};
 use crate::components::{haul_multiplier, Fish, FloatText, MarketTile, ShrimpPond, Uncle, UncleState};
 use crate::constants::*;
 use crate::events::{CashOutEvent, FishEscapedEvent, HaulDispatchedEvent};
-use crate::resources::{GameState, LandLease, LoreEventDirector, Roads, TileGrid, WorldSeed};
+use crate::resources::{ActiveLoreEvent, GameState, LandLease, LoreEventDirector, MarketDemand, Roads, TileGrid, WindField, WorldSeed};
 use crate::systems::tilemap::{tile_world_pos, world_to_tile};
 use super::escape::roll_escapes;
 use super::market::{find_path, on_road, sale_value, walk_cost, Mover};
 
-/// A 5G Horse stable on a steppe tile.
+/// A courier's home on a steppe tile: a 5G Horse stable or a drone pad.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Stable {
     pub x: usize,
     pub y: usize,
+    /// A Skebob drone pad rather than a horse stable.
+    pub drone: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CourierKind {
+    Horse,
+    Drone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,9 +39,10 @@ pub enum CourierState {
     Returning,
 }
 
-/// A 5G Horse.
+/// A 5G Horse or a Skebob drone.
 #[derive(Component, Debug)]
 pub struct Courier {
+    pub kind: CourierKind,
     pub stable: IVec2,
     pub pos: Vec2,
     pub path: Vec<IVec2>,
@@ -48,40 +59,74 @@ pub struct CargoBadge;
 pub struct RoadTile(pub IVec2);
 
 const HORSE_DRAW: Vec2 = Vec2::new(24.0 * PIXEL_SCALE * 0.8, 19.0 * PIXEL_SCALE * 0.8);
+const DRONE_DRAW: Vec2 = Vec2::new(22.0 * PIXEL_SCALE * 0.8, 14.0 * PIXEL_SCALE * 0.8);
+/// Drones fly this high above the ground (and their shadow).
+const DRONE_ALTITUDE: f32 = 18.0;
 
-/// Builds a stable with its horse at (x, y).
-pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &UiAssets, x: usize, y: usize) {
+/// Builds a stable with its horse, or a drone pad with its drone, at (x, y).
+pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &UiAssets, x: usize, y: usize, kind: CourierKind) {
     let pos = tile_world_pos(x, y);
+    let drone = kind == CourierKind::Drone;
+    let (home_art, art, draw) = if drone {
+        (world_art.drone_pad.clone(), world_art.drone.clone(), DRONE_DRAW)
+    } else {
+        (world_art.stable.clone(), world_art.horse.clone(), HORSE_DRAW)
+    };
     commands.spawn((
         SpriteBundle {
-            texture: world_art.stable.clone(),
+            texture: home_art,
             sprite: Sprite { custom_size: Some(Vec2::splat(TILE_SIZE)), ..default() },
             transform: Transform::from_xyz(pos.x, pos.y, 1.0),
             ..default()
         },
-        Stable { x, y },
+        Stable { x, y, drone },
     ));
     commands
         .spawn((
             SpriteBundle {
-                texture: world_art.horse.clone(),
-                sprite: Sprite { custom_size: Some(HORSE_DRAW), ..default() },
-                transform: Transform::from_xyz(pos.x, pos.y + 6.0, 2.4),
+                texture: art,
+                sprite: Sprite { custom_size: Some(draw), ..default() },
+                // Drones fly over everything; horses ride among the uncles.
+                transform: Transform::from_xyz(pos.x, pos.y + 6.0, if drone { 3.6 } else { 2.4 }),
                 visibility: Visibility::Hidden,
                 ..default()
             },
-            Courier { stable: IVec2::new(x as i32, y as i32), pos, path: vec![], state: CourierState::Idle, cargo: vec![] },
+            Courier { kind, stable: IVec2::new(x as i32, y as i32), pos, path: vec![], state: CourierState::Idle, cargo: vec![] },
         ))
         .with_children(|h| {
             h.spawn((
                 Text2dBundle {
                     text: Text::from_section("", TextStyle { font: ui.display.clone(), font_size: 15.0, color: palette::GOLD }),
-                    transform: Transform::from_xyz(0.0, HORSE_DRAW.y / 2.0 + 8.0, 0.1),
+                    transform: Transform::from_xyz(0.0, draw.y / 2.0 + 8.0, 0.1),
                     ..default()
                 },
                 CargoBadge,
             ));
         });
+}
+
+/// The drop-off a drone flies to: the nearest one as the crow flies.
+pub fn nearest_drop_off(market: &MarketTile, from: Vec2) -> IVec2 {
+    market
+        .drop_offs()
+        .into_iter()
+        .min_by(|a, b| {
+            let da = tile_world_pos(a.x as usize, a.y as usize).distance_squared(from);
+            let db = tile_world_pos(b.x as usize, b.y as usize).distance_squared(from);
+            da.total_cmp(&db)
+        })
+        .unwrap_or(IVec2::new(market.x as i32, market.y as i32))
+}
+
+/// Travel time in seconds for a horse along `path`, or a drone straight to its end.
+pub fn trip_seconds(kind: CourierKind, from: Vec2, path: &[IVec2]) -> f32 {
+    match kind {
+        CourierKind::Drone => {
+            let end = path.last().map_or(from, |t| tile_world_pos(t.x as usize, t.y as usize));
+            end.distance(from) / (DRONE_SPEED_TILES * TILE_SIZE)
+        }
+        CourierKind::Horse => path.len() as f32 / HORSE_SPEED_TILES,
+    }
 }
 
 /// Paves a road tile (sprite + pathing).
@@ -101,8 +146,9 @@ pub(crate) fn spawn_road(commands: &mut Commands, world_art: &WorldArt, roads: &
     ));
 }
 
-/// When a haul is sent and a horse is free (and can reach both the uncle and
-/// the market on land), the horse takes the job and the uncle keeps fishing.
+/// When a haul is sent and a courier is free, it takes the job and the uncle
+/// keeps fishing. A free drone always can (it flies); a horse needs a land
+/// route to both the uncle and the market. Whoever gets there first goes.
 /// Sprints stay on foot: the uncle is already running.
 #[allow(clippy::too_many_arguments)]
 pub fn assign_couriers(
@@ -127,16 +173,22 @@ pub fn assign_couriers(
             continue;
         }
         let home = IVec2::new(uncle.x as i32, uncle.y as i32);
-        if cost(home).is_none() || find_path(&cost, home, &market.drop_offs()).is_none() {
-            continue;
-        }
-        // Nearest idle horse that can ride to the uncle.
+        let horse_ok = cost(home).is_some() && find_path(&cost, home, &market.drop_offs()).is_some();
+        // Fastest idle courier that can get to the uncle.
         let best = couriers_q
             .iter_mut()
             .filter(|c| c.state == CourierState::Idle)
-            .filter_map(|c| find_path(&cost, c.stable, &[home]).map(|p| (c, p)))
-            .min_by_key(|(_, p)| p.len());
-        let Some((mut courier, path)) = best else { continue };
+            .filter_map(|c| {
+                let path = match c.kind {
+                    CourierKind::Drone => Some(vec![home]),
+                    CourierKind::Horse if horse_ok => find_path(&cost, c.stable, &[home]),
+                    CourierKind::Horse => None,
+                }?;
+                let secs = trip_seconds(c.kind, c.pos, &path);
+                Some((c, path, secs))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        let Some((mut courier, path, _)) = best else { continue };
         courier.path = path;
         courier.state = CourierState::ToPickup(ev.uncle);
         // The uncle stays put and keeps fishing.
@@ -158,6 +210,7 @@ pub fn courier_system(
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     (grid, roads, lease, director): (Res<TileGrid>, Res<Roads>, Res<LandLease>, Res<LoreEventDirector>),
+    (demand, wind): (Res<MarketDemand>, Res<WindField>),
     mut game_state: ResMut<GameState>,
     mut world_seed: ResMut<WorldSeed>,
     time: Res<Time>,
@@ -174,7 +227,8 @@ pub fn courier_system(
             let anchors: f32 = cargo.iter().map(|f| f.anchor()).sum();
             (1.0 - anchors).max(1.0 - MAX_ANCHOR_CALM)
         };
-        for fish in roll_escapes(&mut cargo, &mut world_seed.rng, director.escape_mult() * calm, false, dt) {
+        let gale = if wind.gusts(c.pos) { TURBINE_ESCAPE_MULT } else { 1.0 };
+        for fish in roll_escapes(&mut cargo, &mut world_seed.rng, director.escape_mult() * calm * gale, false, 1.0, dt) {
             escaped.send(FishEscapedEvent { uncle: entity, fish });
         }
         c.cargo = cargo;
@@ -182,13 +236,19 @@ pub fn courier_system(
         if c.state == CourierState::Idle {
             continue;
         }
-        // Ride.
+        // Ride or fly.
+        let drone = c.kind == CourierKind::Drone;
+        let storm = director.is(ActiveLoreEvent::ZaraWindMaxingStorm);
         let mut budget = dt;
         while budget > 0.0 {
             let Some(&next) = c.path.first() else { break };
             let goal = tile_world_pos(next.x as usize, next.y as usize);
-            let paved = on_road(&grid, &roads, c.pos) && on_road(&grid, &roads, goal);
-            let v = HORSE_SPEED_TILES * TILE_SIZE * if paved { ROAD_HORSE_SPEED_MULT } else { 1.0 };
+            let v = if drone {
+                DRONE_SPEED_TILES * TILE_SIZE * if storm { DRONE_STORM_MULT } else { 1.0 }
+            } else {
+                let paved = on_road(&grid, &roads, c.pos) && on_road(&grid, &roads, goal);
+                HORSE_SPEED_TILES * TILE_SIZE * if paved { ROAD_HORSE_SPEED_MULT } else { 1.0 } * wind.slow(c.pos)
+            };
             let to_go = goal - c.pos;
             if to_go.length() <= v * budget {
                 budget -= to_go.length() / v;
@@ -205,14 +265,16 @@ pub fn courier_system(
         let here = world_to_tile(c.pos, &grid).map_or(c.stable, |t| t.as_ivec2());
         let cost = walk_cost(&grid.0, &ponds, &roads.0, &lease, market, Mover::Horse);
         let stable = c.stable;
-        let home_path = |from: IVec2| find_path(&cost, from, &[stable]).unwrap_or_default();
+        let home_path = |from: IVec2| if drone { vec![stable] } else { find_path(&cost, from, &[stable]).unwrap_or_default() };
         match c.state {
             CourierState::ToPickup(uncle_e) => {
                 let fish = uncles_q.get_mut(uncle_e).ok().map(|mut u| {
                     u.awaiting_courier = false;
                     u.basket.cash_out()
                 });
-                let to_market = market.and_then(|m| find_path(&cost, here, &m.drop_offs()));
+                let to_market = market.and_then(|m| {
+                    if drone { Some(vec![nearest_drop_off(&m, c.pos)]) } else { find_path(&cost, here, &m.drop_offs()) }
+                });
                 match (fish, to_market) {
                     (Some(fish), Some(path)) if !fish.is_empty() => {
                         c.cargo = fish;
@@ -239,7 +301,7 @@ pub fn courier_system(
                 let fish_count = c.cargo.len() as u32;
                 c.cargo.clear();
                 if fish_count > 0 {
-                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult());
+                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
                     game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
@@ -247,7 +309,7 @@ pub fn courier_system(
                     commands.spawn((
                         Text2dBundle {
                             text: Text::from_section(
-                                format!("+{gold}g  5G x{haul:.2}"),
+                                format!("+{gold}g  {} x{haul:.2}", if drone { "SKEBOB" } else { "5G" }),
                                 TextStyle { font: ui.display.clone(), font_size: 20.0, color: palette::GOLD },
                             ),
                             transform: Transform::from_xyz(c.pos.x, c.pos.y + TILE_SIZE, 9.5),
@@ -269,6 +331,7 @@ pub fn courier_system(
 }
 
 /// Horse sprites: hidden in the stable, galloping (bob, facing) on the road.
+/// Drones hover with a rotor shimmer.
 pub fn courier_visuals(
     mut q: Query<(&Courier, &mut Transform, &mut Sprite, &mut Visibility, &Children)>,
     mut badges: Query<&mut Text, With<CargoBadge>>,
@@ -283,7 +346,16 @@ pub fn courier_visuals(
             // The art faces right.
             sprite.flip_x = dx < 0.0;
         }
-        let bob = if out { (t * 18.0).sin().abs() * 3.0 } else { 0.0 };
+        let drone = c.kind == CourierKind::Drone;
+        let bob = match (out, drone) {
+            (false, _) => 0.0,
+            (true, false) => (t * 18.0).sin().abs() * 3.0,
+            (true, true) => DRONE_ALTITUDE + (t * 4.0).sin() * 3.0,
+        };
+        if drone && out {
+            // Rotor shimmer.
+            sprite.flip_x = (t * 20.0) as i32 % 2 == 0;
+        }
         tf.translation.x = c.pos.x;
         tf.translation.y = c.pos.y + 6.0 + bob;
         let thrash = c.cargo.iter().any(|f| f.thrash.is_some()) && (t * 10.0) as i32 % 2 == 0;

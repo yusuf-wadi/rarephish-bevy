@@ -14,6 +14,7 @@ pub mod raider;
 pub mod shrimp;
 pub mod terrain;
 pub mod uncles;
+pub mod zara;
 
 use std::collections::HashMap;
 use bevy::prelude::*;
@@ -54,6 +55,10 @@ pub struct WorldArt {
     pub stable: Handle<Image>,
     pub road: Handle<Image>,
     pub portal: Handle<Image>,
+    pub drone: Handle<Image>,
+    pub drone_pad: Handle<Image>,
+    pub turbine_mast: Handle<Image>,
+    pub turbine_blades: Handle<Image>,
 }
 
 impl WorldArt {
@@ -91,6 +96,10 @@ pub fn load_ui_assets(
         stable: images.add(courier::stable()),
         road: images.add(courier::road()),
         portal: images.add(raider::portal()),
+        drone: images.add(courier::drone()),
+        drone_pad: images.add(courier::drone_pad()),
+        turbine_mast: images.add(zara::mast()),
+        turbine_blades: images.add(zara::blades()),
     });
 
     commands.insert_resource(UiAssets {
