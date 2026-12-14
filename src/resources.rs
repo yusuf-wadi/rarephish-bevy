@@ -410,3 +410,38 @@ pub struct TileMenu {
     /// Set when the menu needs rebuilding.
     pub dirty: bool,
 }
+
+/// How much of the canvas is leased: 0 = starter basin, 2 = everything.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LandLease {
+    pub level: usize,
+}
+
+impl LandLease {
+    /// Inclusive tile bounds (min, max) of the playable area.
+    pub fn bounds(&self) -> (UVec2, UVec2) {
+        lease_bounds(self.level)
+    }
+
+    pub fn contains(&self, x: usize, y: usize) -> bool {
+        let (min, max) = self.bounds();
+        (min.x as usize..=max.x as usize).contains(&x) && (min.y as usize..=max.y as usize).contains(&y)
+    }
+
+    /// Gold for the next ring, or None when everything is leased.
+    pub fn next_cost(&self) -> Option<u32> {
+        LEASE_COSTS.get(self.level + 1).copied()
+    }
+}
+
+/// Centered rectangle for a lease level.
+pub fn lease_bounds(level: usize) -> (UVec2, UVec2) {
+    let (w, h) = LEASE_RINGS[level.min(LEASE_RINGS.len() - 1)];
+    let min = UVec2::new(((TILE_WIDTH - w) / 2) as u32, ((TILE_HEIGHT - h) / 2) as u32);
+    (min, min + UVec2::new(w as u32 - 1, h as u32 - 1))
+}
+
+/// Where the market hall should go next time it's placed (a load or a move);
+/// None lets it pick the most central steppe.
+#[derive(Resource, Default, Debug)]
+pub struct MarketSite(pub Option<IVec2>);

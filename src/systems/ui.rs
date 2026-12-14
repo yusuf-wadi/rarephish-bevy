@@ -14,11 +14,11 @@ use crate::resources::{
 fn uncle_status(uncle: Option<&Uncle>) -> (String, Color) {
     match uncle {
         None => ("Select an uncle to send them to market".into(), BORDER),
-        Some(u) => match u.trip {
-            UncleTrip::ToMarket => (format!("Walking to market · fish safe · {} tiles", u.path.len()), GOLD),
-            UncleTrip::Returning => (format!("Heading home · {} tiles", u.path.len()), TEXT_MUTED),
-            UncleTrip::Fishing if u.basket.fish.is_empty() => ("Fishing · basket empty".into(), TEXT_MUTED),
-            UncleTrip::Fishing => ("Ready to walk to market".into(), GOOD),
+        Some(u) => match u.state {
+            UncleState::ToMarket => (format!("Walking to market · fish safe · {} tiles", u.path.len()), GOLD),
+            UncleState::Returning => (format!("Heading home · {} tiles", u.path.len()), TEXT_MUTED),
+            UncleState::Fishing if u.basket.fish.is_empty() => ("Fishing · basket empty".into(), TEXT_MUTED),
+            UncleState::Fishing => ("Ready to walk to market".into(), GOOD),
         },
     }
 }
@@ -69,11 +69,12 @@ pub fn update_basket_value_display(
     text.sections[0].value = match uncles_q.get_single() {
         Ok(uncle) => {
             let total = uncle.basket.total_value();
-            let with_mult = (total as f32 * game_state.multiplier * crash) as u32;
+            let (haul, _) = crate::components::haul_multiplier(&uncle.basket.fish);
+            let with_mult = crate::systems::gameplay::sale_value(total, haul, game_state.multiplier, crash);
             if crash < 1.0 {
-                format!("{total}g x {:.1} x {crash} crash = {with_mult}g", game_state.multiplier)
+                format!("{total}g x{haul:.2} x{:.1} x{crash} crash = {with_mult}g", game_state.multiplier)
             } else {
-                format!("{total}g x {:.1} = {with_mult}g", game_state.multiplier)
+                format!("{total}g x{haul:.2} haul x{:.1} = {with_mult}g", game_state.multiplier)
             }
         }
         Err(_) => "—".to_string(),
@@ -84,9 +85,12 @@ fn ui_text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Colo
     TextBundle::from_section(value, TextStyle { font: font.clone(), font_size: size, color })
 }
 
-/// Escape chance per second, scaled to fill the risk bar. 4%/s or more reads as full.
+/// Escape odds over the next 10s fill the risk bar; a thrashing fish is full.
 fn risk_fraction(fish: &Fish) -> f32 {
-    (fish.calculate_escape_chance() / 0.04).clamp(0.04, 1.0)
+    if fish.thrash.is_some() {
+        return 1.0;
+    }
+    (fish.escape_odds(1.0) / 0.5).clamp(0.04, 1.0)
 }
 
 /// Rebuilds the fish cards for the selected uncle when the basket's contents
@@ -323,7 +327,7 @@ pub fn cash_out_button_visual(
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutAllButton>>,
     )>,
 ) {
-    let can_go = |u: &Uncle| u.trip == UncleTrip::Fishing && !u.basket.fish.is_empty();
+    let can_go = |u: &Uncle| u.state == UncleState::Fishing && !u.basket.fish.is_empty();
     let selected_ready = uncles_q.iter().any(|(u, sel)| sel && can_go(u));
     let any_ready = uncles_q.iter().any(|(u, _)| can_go(u));
     for (interaction, mut bg, mut border) in buttons.p0().iter_mut() {
@@ -560,8 +564,8 @@ pub fn update_risk_bars(
     let Ok(uncle) = uncles_q.get_single() else { return };
     for (bar, mut style) in bars.iter_mut() {
         if let Some(fish) = uncle.basket.fish.get(bar.0) {
-            // Fish on the way to market can't escape: the bars empty out.
-            let risk = if uncle.trip == UncleTrip::Fishing { risk_fraction(fish) } else { 0.0 };
+            // A sprinting uncle holds the basket tight: the bars empty out.
+            let risk = if uncle.sprinting { 0.0 } else { risk_fraction(fish) };
             let width = Val::Percent(risk * 100.0);
             if style.width != width {
                 style.width = width;

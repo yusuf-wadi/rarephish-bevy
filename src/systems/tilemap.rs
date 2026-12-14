@@ -4,7 +4,7 @@ use crate::art::palette::{color, WOOD};
 use crate::art::terrain;
 use crate::components::{DayTint, LoreTint, Tile, TileType, Uncle, WorldBoard};
 use crate::constants::*;
-use crate::resources::{ActiveLoreEvent, DayNightCycle, LoreEventDirector, TileGrid, WorldSeed};
+use crate::resources::{ActiveLoreEvent, DayNightCycle, LandLease, LoreEventDirector, TileGrid, WorldSeed};
 
 /// Wooden board frame around the map.
 const FRAME_OUTER: Color = color(WOOD[1]);
@@ -18,24 +18,54 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, 1),  (0, 1),  (1, 1),
 ];
 
-/// First pass: decide Water vs land for every tile, row by row.
-/// The RNG is drawn once per tile in the same order as before, so a given seed
-/// still produces the same coastline.
+/// First pass: decide Water vs land for every tile. Smooth value noise (a
+/// coarse random lattice, blended) gives lakes and inlets rather than speckle,
+/// with a lake in the middle of the starter basin. Same seed, same coastline.
 fn roll_water_grid(world_seed: &mut WorldSeed) -> Vec<Vec<bool>> {
-    let center_x = TILE_WIDTH as f32 / 2.0;
-    let center_y = TILE_HEIGHT as f32 / 2.0;
-
-    let mut is_water = vec![vec![false; TILE_WIDTH]; TILE_HEIGHT];
-    for (y, row) in is_water.iter_mut().enumerate() {
+    let center = Vec2::new(TILE_WIDTH as f32 / 2.0, TILE_HEIGHT as f32 / 2.0);
+    let (lw, lh) = (TILE_WIDTH / NOISE_CELL + 2, TILE_HEIGHT / NOISE_CELL + 2);
+    let lattice: Vec<Vec<f32>> = (0..lh).map(|_| (0..lw).map(|_| world_seed.rng.gen::<f32>()).collect()).collect();
+    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    let mut noise = vec![vec![0.0f32; TILE_WIDTH]; TILE_HEIGHT];
+    for (y, row) in noise.iter_mut().enumerate() {
         for (x, cell) in row.iter_mut().enumerate() {
-            let noise = world_seed.rng.gen::<f32>();
-            let dist_from_center = (
-                (x as f32 - center_x).powi(2) + (y as f32 - center_y).powi(2)
-            ).sqrt();
-            *cell = noise < WATER_THRESHOLD || dist_from_center < CENTER_WATER_RADIUS;
+            let fx = x as f32 / NOISE_CELL as f32;
+            let fy = y as f32 / NOISE_CELL as f32;
+            let (ix, iy) = (fx as usize, fy as usize);
+            let (tx, ty) = (smooth(fx.fract()), smooth(fy.fract()));
+            let top = lattice[iy][ix] * (1.0 - tx) + lattice[iy][ix + 1] * tx;
+            let bottom = lattice[iy + 1][ix] * (1.0 - tx) + lattice[iy + 1][ix + 1] * tx;
+            *cell = top * (1.0 - ty) + bottom * ty + (world_seed.rng.gen::<f32>() - 0.5) * NOISE_JITTER;
         }
     }
-    is_water
+    // Every seed gets the same share of water in each lease ring: the cut-off
+    // is that quantile of the ring's own noise.
+    let ring_of = |x: usize, y: usize| {
+        (0..LEASE_RINGS.len())
+            .find(|&l| crate::resources::LandLease { level: l }.contains(x, y))
+            .unwrap_or(LEASE_RINGS.len() - 1)
+    };
+    let cuts: Vec<f32> = (0..LEASE_RINGS.len())
+        .map(|ring| {
+            let mut zone: Vec<f32> = (0..TILE_HEIGHT)
+                .flat_map(|y| (0..TILE_WIDTH).map(move |x| (x, y)))
+                .filter(|&(x, y)| ring_of(x, y) == ring)
+                .map(|(x, y)| noise[y][x])
+                .collect();
+            zone.sort_by(f32::total_cmp);
+            zone[((zone.len() as f32 * WATER_THRESHOLD) as usize).min(zone.len() - 1)]
+        })
+        .collect();
+    noise
+        .iter()
+        .enumerate()
+        .map(|(y, row)| {
+            row.iter()
+                .enumerate()
+                .map(|(x, &n)| n < cuts[ring_of(x, y)] || Vec2::new(x as f32, y as f32).distance(center) < CENTER_WATER_RADIUS)
+                .collect()
+        })
+        .collect()
 }
 
 /// Second pass: split land into coastal (touches water) and inland.
@@ -192,6 +222,69 @@ pub fn update_lore_tint(
     );
 }
 
+/// Dark wash over land that isn't leased yet.
+#[derive(Component)]
+pub struct LockedOverlay;
+
+/// One pixel per tile: clear where leased, dim where locked, with a saffron
+/// line just outside the leased edge.
+pub fn locked_overlay_image(lease: &LandLease) -> Image {
+    use bevy::render::render_asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let (w, h) = (TILE_WIDTH, TILE_HEIGHT);
+    let mut data = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            if lease.contains(x, y) {
+                continue;
+            }
+            // Image rows run top-down; tile rows bottom-up.
+            let i = ((h - 1 - y) * w + x) * 4;
+            data[i..i + 4].copy_from_slice(&[10, 6, 16, 215]);
+        }
+    }
+    Image::new(
+        Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Redraws the locked wash and a border round the lease whenever it grows.
+pub fn sync_locked_overlay(
+    mut commands: Commands,
+    lease: Res<LandLease>,
+    mut images: ResMut<Assets<Image>>,
+    old: Query<Entity, With<LockedOverlay>>,
+    mut gizmos: Gizmos,
+    added_board: Query<(), Added<WorldBoard>>,
+) {
+    let (min, max) = lease.bounds();
+    let lo = tile_world_pos(min.x as usize, min.y as usize) - Vec2::splat(TILE_SIZE / 2.0);
+    let hi = tile_world_pos(max.x as usize, max.y as usize) + Vec2::splat(TILE_SIZE / 2.0);
+    if lease.next_cost().is_some() {
+        gizmos.rect_2d((lo + hi) / 2.0, 0.0, hi - lo, crate::art::palette::GOLD.with_alpha(0.6));
+    }
+    if !lease.is_changed() && added_board.is_empty() {
+        return;
+    }
+    for e in old.iter() {
+        commands.entity(e).despawn_recursive();
+    }
+    let center = board_center();
+    commands.spawn((
+        SpriteBundle {
+            texture: images.add(locked_overlay_image(&lease)),
+            sprite: Sprite { custom_size: Some(board_size()), ..default() },
+            transform: Transform::from_xyz(center.x, center.y, 7.5),
+            ..default()
+        },
+        LockedOverlay,
+    ));
+}
+
 /// New World despawns the map; this paints a fresh one from the new seed.
 pub fn regenerate_world_if_empty(
     mut commands: Commands,
@@ -273,6 +366,21 @@ mod tests {
     fn day_tint_is_clear_at_noon_and_dark_at_midnight() {
         assert!(day_tint_color(0.5).alpha() < 0.01);
         assert!(day_tint_color(0.0).alpha() > 0.3);
+    }
+
+    #[test]
+    fn starter_basin_has_room_to_build() {
+        use rand::SeedableRng;
+        let lease = LandLease::default();
+        for seed in 0..20 {
+            let mut ws = WorldSeed { seed, rng: rand_chacha::ChaCha8Rng::seed_from_u64(seed) };
+            let t = classify_tiles(&roll_water_grid(&mut ws));
+            let count = |want| (0..TILE_HEIGHT).flat_map(|y| (0..TILE_WIDTH).map(move |x| (x, y)))
+                .filter(|&(x, y)| lease.contains(x, y) && t[y][x] == want).count();
+            let (coast, inland) = (count(TileType::CoastalLand), count(TileType::InlandLand));
+            assert!(coast >= 40, "seed {seed}: {coast} coast tiles");
+            assert!(inland >= 40, "seed {seed}: {inland} steppe tiles");
+        }
     }
 
     #[test]

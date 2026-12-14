@@ -5,12 +5,12 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use crate::art::{palette, UiAssets};
 use crate::components::{
-    BlocksPointer, HoverTooltip, HoverTooltipText, MarketTile, ShrimpPond, TileType, Uncle, UncleTrip,
+    haul_multiplier, BlocksPointer, HoverTooltip, HoverTooltipText, MarketTile, ShrimpPond, TileType, Uncle, UncleState,
 };
 use crate::constants::*;
 use crate::events::{HaulDispatchedEvent, UncleWokenEvent};
 use crate::resources::{LoreEventDirector, Pointer, TileGrid, UncleDrag};
-use crate::systems::tilemap::{tile_world_pos, world_to_tile};
+use crate::systems::tilemap::world_to_tile;
 use super::market::send_to_market;
 use super::placement::{point_in_square, uncle_at, wake_uncle};
 
@@ -18,14 +18,18 @@ use super::placement::{point_in_square, uncle_at, wake_uncle};
 /// whether a UI panel is in the way.
 pub fn update_pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
-    camera_q: Query<(&Camera, &GlobalTransform)>,
+    camera_q: Query<(&Camera, &GlobalTransform), With<crate::systems::camera::WorldCamera>>,
     blockers: Query<(&Node, &GlobalTransform, &ViewVisibility), With<BlocksPointer>>,
     grid: Res<TileGrid>,
     mut pointer: ResMut<Pointer>,
 ) {
     let (Ok(window), Ok((camera, cam_tf))) = (windows.get_single(), camera_q.get_single()) else { return };
     let screen = window.cursor_position();
-    let world = screen.and_then(|s| camera.viewport_to_world_2d(cam_tf, s));
+    // Only points inside the board viewport map to the world.
+    let view = crate::systems::camera::board_viewport_rect();
+    let world = screen
+        .filter(|s| view.contains(*s))
+        .and_then(|s| camera.viewport_to_world_2d(cam_tf, s - view.min));
     let tile = world.and_then(|w| world_to_tile(w, &grid));
     let over_ui = screen.is_some_and(|s| {
         blockers
@@ -47,6 +51,7 @@ pub fn drag_dispatch_system(
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
+    lease: Res<crate::resources::LandLease>,
     mut gizmos: Gizmos,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
     mut woken: EventWriter<UncleWokenEvent>,
@@ -71,17 +76,17 @@ pub fn drag_dispatch_system(
         return;
     };
     let dragging = world.distance(drag.start) > DRAG_THRESHOLD_PX;
-    let over_market = market_q.iter().find(|m| point_in_square(world, tile_world_pos(m.x, m.y), TILE_SIZE / 2.0));
+    let over_market = market_q.iter().find(|m| point_in_square(world, m.center(), TILE_SIZE)).copied();
 
     if mouse.pressed(MouseButton::Left) {
-        if dragging && uncle.trip == UncleTrip::Fishing {
+        if dragging && uncle.state == UncleState::Fishing {
             let hot = over_market.is_some();
             let color = if hot { palette::GOOD } else { palette::GOLD };
             gizmos.line_2d(uncle.pos, world, color);
             gizmos.circle_2d(world, 6.0, color);
             for m in market_q.iter() {
-                let size = if hot { TILE_SIZE + 6.0 } else { TILE_SIZE };
-                gizmos.rect_2d(tile_world_pos(m.x, m.y), 0.0, Vec2::splat(size), color);
+                let size = if hot { TILE_SIZE * 2.0 + 8.0 } else { TILE_SIZE * 2.0 };
+                gizmos.rect_2d(m.center(), 0.0, Vec2::splat(size), color);
             }
         }
         return;
@@ -93,11 +98,10 @@ pub fn drag_dispatch_system(
         return;
     }
     let Some(market) = over_market else { return };
-    let market = IVec2::new(market.x as i32, market.y as i32);
     let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
     if let Ok((e, mut uncle)) = uncles_q.get_mut(dragged) {
         let fish_count = uncle.basket.fish.len();
-        if send_to_market(&mut uncle, &grid, market, &ponds) {
+        if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
             dispatched.send(HaulDispatchedEvent { uncle: e, fish_count });
         }
     }
@@ -117,7 +121,7 @@ pub fn spawn_hover_tooltip(mut commands: Commands, ui: Res<UiAssets>) {
                     position_type: PositionType::Absolute,
                     padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
                     border: UiRect::all(Val::Px(2.0)),
-                    max_width: Val::Px(300.0),
+                    max_width: Val::Px(380.0),
                     ..default()
                 },
                 background_color: palette::BG.with_alpha(0.94).into(),
@@ -149,6 +153,7 @@ pub fn update_hover_tooltip(
     ui: Res<UiAssets>,
     grid: Res<TileGrid>,
     director: Res<LoreEventDirector>,
+    lease: Res<crate::resources::LandLease>,
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
     market_q: Query<&MarketTile>,
@@ -167,36 +172,49 @@ pub fn update_hover_tooltip(
     if let Some(e) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile) {
         let (_, uncle) = uncles_q.get(e).unwrap();
         lines.push(Line(uncle.uncle_type.name().to_uppercase(), palette::GOLD, true));
-        let doing = match uncle.trip {
-            UncleTrip::Fishing => uncle.mood.label(),
-            UncleTrip::ToMarket => format!("WALKING TO MARKET · {} tiles", uncle.path.len()),
-            UncleTrip::Returning => format!("WALKING HOME · {} tiles", uncle.path.len()),
+        let doing = match uncle.state {
+            UncleState::Fishing => uncle.mood.label(),
+            UncleState::ToMarket if uncle.sprinting => format!("EMERGENCY SPRINT · {} tiles", uncle.path.len()),
+            UncleState::ToMarket => format!("WALKING TO MARKET · {} tiles", uncle.path.len()),
+            UncleState::Returning => format!("WALKING HOME · {} tiles", uncle.path.len()),
         };
         let mood_color = if uncle.mood.is_asleep() { palette::ALERT } else { palette::TEXT_MUTED };
         lines.push(Line(doing, mood_color, false));
+        let (haul, combo) = haul_multiplier(&uncle.basket.fish);
         lines.push(Line(
             format!("Basket {}/{} · {}g", uncle.basket.fish.len(), uncle.basket.capacity, uncle.basket.total_value()),
             palette::TEXT_MAIN,
             false,
         ));
+        if !uncle.basket.fish.is_empty() {
+            let combo_text = combo.map(|t| format!(" · {} COMBO +50%", t.label().to_uppercase())).unwrap_or_default();
+            lines.push(Line(format!("Haul x{haul:.2}{combo_text}"), palette::GOLD, false));
+        }
         for fish in uncle.basket.fish.iter().rev().take(6) {
-            let esc = fish.calculate_escape_chance() * director.escape_mult() * 100.0;
-            lines.push(Line(
-                format!("  {} {}g  esc {:.1}%/s", fish.name, fish.value, esc),
-                fish.rarity.color(),
-                false,
-            ));
+            let line = match fish.thrash {
+                Some(left) => format!("  {} THRASHING! {:.1}s · right-click to sprint", fish.name, left),
+                None => format!("  {} {}g  {:.0}% /10s", fish.name, fish.value, fish.escape_odds(director.escape_mult()) * 100.0),
+            };
+            let color = if fish.thrash.is_some() { palette::ALERT } else { fish.rarity.color() };
+            lines.push(Line(line, color, false));
         }
         if uncle.basket.fish.len() > 6 {
             lines.push(Line(format!("  …and {} more", uncle.basket.fish.len() - 6), palette::TEXT_MUTED, false));
         }
-        let hint = if uncle.trip == UncleTrip::Fishing && !uncle.basket.fish.is_empty() {
+        let hint = if uncle.state == UncleState::Fishing && !uncle.basket.fish.is_empty() {
             "Drag onto the market to sell · right-click for options"
         } else {
             "Right-click for options"
         };
         lines.push(Line(hint.into(), palette::BORDER, false));
-    } else if market_q.iter().any(|m| m.x == x && m.y == y) {
+    } else if !lease.contains(x, y) {
+        lines.push(Line("LOCKED LAND".into(), palette::TEXT_MUTED, true));
+        let detail = match lease.next_cost() {
+            Some(cost) => format!("Lease ring {} for {cost}g (L or right-click).", lease.level + 1),
+            None => "".into(),
+        };
+        lines.push(Line(detail, palette::TEXT_MAIN, false));
+    } else if market_q.iter().any(|m| m.covers(x, y)) {
         lines.push(Line("RARE FISH MARKET".into(), palette::GOLD, true));
         lines.push(Line("Drag an uncle here to sell their basket.".into(), palette::TEXT_MAIN, false));
     } else if let Some(pond) = ponds_q.iter().find(|p| p.x == x && p.y == y) {
@@ -206,7 +224,7 @@ pub fn update_hover_tooltip(
     } else {
         let (title, detail) = match grid.at(x as i32, y as i32) {
             Some(TileType::Water) => ("CASPIAN WATER", "Uncles cast here from the coast."),
-            Some(TileType::CoastalLand) => ("COAST", "Hire an uncle here. Right-click to pick one."),
+            Some(TileType::CoastalLand) => ("COAST", "Hire up to 3 uncles here. Right-click to pick."),
             Some(TileType::InlandLand) => ("STEPPE", "Dig a shrimp pond here. Right-click for options."),
             None => ("", ""),
         };

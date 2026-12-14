@@ -64,6 +64,8 @@ fn main() {
         .init_resource::<Pointer>()
         .init_resource::<UncleDrag>()
         .init_resource::<TileMenu>()
+        .init_resource::<LandLease>()
+        .init_resource::<MarketSite>()
         .configure_sets(
             Update,
             (
@@ -75,11 +77,12 @@ fn main() {
                 .chain(),
         )
         // Startup systems
-        .add_systems(Startup, (setup::setup_camera, (art::load_ui_assets, setup::setup_ui).chain()))
+        .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
         // Pointer state is read by every input system, after UI focus is known.
-        .add_systems(PreUpdate, gameplay::update_pointer.after(bevy::ui::UiSystem::Focus))
+        .add_systems(PreUpdate, (camera::sync_world_viewport, gameplay::update_pointer).chain().after(bevy::ui::UiSystem::Focus))
+        .add_systems(Update, camera::camera_controls.in_set(GameSet::Input))
         .add_systems(Update, (
             (
                 gameplay::handle_board_click,  // hire, dig ponds, select uncles, start drags
@@ -87,6 +90,7 @@ fn main() {
                 tile_menu::tile_menu_buttons,
                 tile_menu::tile_menu_input,     // right-click menu
             ).chain(),
+            tile_menu::lease_hotkey,
             tilemap::regenerate_world_if_empty,
             gameplay::sync_market_stall,
             gameplay::remove_fish_from_basket,
@@ -145,6 +149,7 @@ fn main() {
             gameplay::update_hover_tooltip,
             gameplay::update_mood_markers,
             tile_menu::rebuild_tile_menu,
+            tilemap::sync_locked_overlay,
         ).in_set(GameSet::UiSync))
         .run();
 }

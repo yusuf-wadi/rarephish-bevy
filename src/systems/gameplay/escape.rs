@@ -1,11 +1,14 @@
 use bevy::prelude::*;
 use rand::Rng;
-use crate::components::{Uncle, UncleTrip};
+use crate::components::Uncle;
+use crate::constants::*;
 use crate::events::FishEscapedEvent;
 use crate::resources::{LoreEventDirector, WorldSeed};
 
-/// Rolls an escape check for every fish in every basket, scaled by frame time.
-/// Once an uncle sets off for the market their fish are safe: no rolls on the walk.
+/// Every basket fish ages and rolls for escape, at home and on the road. A fish
+/// that wins its roll thrashes for THRASH_SECONDS first (the basket shakes and
+/// flashes red), then breaks free unless the uncle sprints or lets it go.
+/// A sprinting uncle holds the basket tight: no rolls until they sell.
 pub fn fish_escape_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
@@ -17,18 +20,23 @@ pub fn fish_escape_system(
     let delta = time.delta_seconds();
 
     for (entity, mut uncle) in uncles_q.iter_mut() {
-        if uncle.trip != UncleTrip::Fishing {
-            continue;
-        }
+        let holding_tight = uncle.sprinting;
         let mut escaped_indices = Vec::new();
 
         for (i, fish) in uncle.basket.fish.iter_mut().enumerate() {
             fish.time_alive += delta;
-            let escape_chance_per_second = fish.calculate_escape_chance() * director.escape_mult();
-            let escape_chance_this_frame = escape_chance_per_second * delta;
-
-            if rng.gen::<f32>() < escape_chance_this_frame {
-                escaped_indices.push(i);
+            if holding_tight {
+                continue;
+            }
+            match fish.thrash {
+                Some(left) if left <= delta => escaped_indices.push(i),
+                Some(left) => fish.thrash = Some(left - delta),
+                None => {
+                    let chance = fish.calculate_escape_chance() * director.escape_mult() * delta;
+                    if rng.gen::<f32>() < chance {
+                        fish.thrash = Some(THRASH_SECONDS);
+                    }
+                }
             }
         }
 
@@ -47,8 +55,7 @@ mod tests {
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
 
-    /// Share of fish of a rarity lost over `seconds` in the basket (plain parts, Mongolian).
-    fn loss_over(rarity: FishRarity, seconds: f32) -> f32 {
+    fn plain_fish(rarity: FishRarity) -> crate::components::Fish {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         let mut fish = roll_modular_fish(&mut rng, &PartCatalog::embedded(), 0.0, UncleType::Mongolian);
         for p in [&mut fish.parts.aura, &mut fish.parts.tech_mod, &mut fish.parts.species, &mut fish.parts.tail] {
@@ -56,6 +63,12 @@ mod tests {
             p.tag = LoreTag::Standard;
         }
         fish.rarity = rarity;
+        fish
+    }
+
+    /// Share of fish of a rarity lost over `seconds` in the basket (plain parts, Mongolian).
+    fn loss_over(rarity: FishRarity, seconds: f32) -> f32 {
+        let mut fish = plain_fish(rarity);
         let (dt, mut survive) = (0.05, 1.0f32);
         let mut t = 0.0;
         while t < seconds {
@@ -69,14 +82,25 @@ mod tests {
     #[test]
     fn waiting_gets_riskier_and_rarer_fish_slip_more() {
         let common = loss_over(FishRarity::Common, 30.0);
+        let uncommon = loss_over(FishRarity::Uncommon, 30.0);
         let rare = loss_over(FishRarity::Rare, 30.0);
         let sovereign = loss_over(FishRarity::AzerbaijanSovereign, 30.0);
-        assert!((0.06..0.15).contains(&common), "common {common}");
-        assert!((0.28..0.42).contains(&rare), "rare {rare}");
-        assert!((0.5..0.7).contains(&sovereign), "sovereign {sovereign}");
+        assert!((0.06..0.14).contains(&common), "common {common}");
+        assert!((0.14..0.22).contains(&uncommon), "uncommon {uncommon}");
+        assert!((0.28..0.40).contains(&rare), "rare {rare}");
+        assert!((0.5..0.65).contains(&sovereign), "sovereign {sovereign}");
         // The second 30s costs more than the first.
         let first = loss_over(FishRarity::Rare, 30.0);
         let both = loss_over(FishRarity::Rare, 60.0);
         assert!(both - first > first * (1.0 - first));
+    }
+
+    #[test]
+    fn fresh_fish_show_low_odds_that_climb() {
+        let mut fish = plain_fish(FishRarity::Uncommon);
+        let fresh = fish.escape_odds(1.0);
+        assert!((0.02..0.06).contains(&fresh), "fresh {fresh}");
+        fish.time_alive = 60.0;
+        assert!(fish.escape_odds(1.0) > fresh * 4.0);
     }
 }

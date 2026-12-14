@@ -1,13 +1,13 @@
 use bevy::prelude::*;
 use crate::components::{
     Fish, MarketTile, MoodMarker, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, TileType, Uncle,
-    UncleBadge, UncleBasket, UncleMood, UncleTrip, UncleType,
+    UncleBadge, UncleBasket, UncleMood, UncleState, UncleType,
 };
 use crate::systems::tilemap::tile_world_pos;
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
 use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent, UncleWokenEvent};
-use crate::resources::{BuildSelection, GameState, Pointer, SelectedBuild, TileGrid, TileMenu, UncleDrag};
+use crate::resources::{BuildSelection, GameState, LandLease, Pointer, SelectedBuild, TileGrid, TileMenu, UncleDrag};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
 const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
@@ -37,6 +37,7 @@ pub(crate) fn spawn_uncle(
     tile_y: usize,
     facing: IVec2,
     basket: Vec<Fish>,
+    slot: u8,
 ) {
     let mut uncle = Uncle {
         uncle_type,
@@ -47,13 +48,16 @@ pub(crate) fn spawn_uncle(
             TimerMode::Repeating,
         ),
         basket: UncleBasket::new(uncle_type.basket_capacity()),
-        trip: UncleTrip::Fishing,
+        state: UncleState::Fishing,
         path: Vec::new(),
-        pos: tile_pos,
+        pos: tile_pos + crate::components::crew_offset(slot),
         faces_left: fishing::faces_left(facing),
         mood: Default::default(),
+        slot,
+        sprinting: false,
     };
     uncle.basket.fish = basket;
+    let start = uncle.pos;
     let badge_text = format!("{}/{}", uncle.basket.fish.len(), uncle.basket.capacity);
 
     commands
@@ -61,7 +65,7 @@ pub(crate) fn spawn_uncle(
             uncle,
             SpriteBundle {
                 texture: ui.uncle(uncle_type),
-                transform: Transform::from_xyz(tile_pos.x, tile_pos.y + UNCLE_DRAW_LIFT, 2.0),
+                transform: Transform::from_xyz(start.x, start.y + UNCLE_DRAW_LIFT, 2.0 - slot as f32 * 0.01),
                 sprite: Sprite {
                     custom_size: Some(UNCLE_DRAW_SIZE),
                     flip_x: fishing::faces_left(facing),
@@ -101,7 +105,8 @@ pub(crate) fn spawn_uncle(
                         custom_size: Some(BADGE_SIZE),
                         ..default()
                     },
-                    transform: Transform::from_xyz(0.0, UNCLE_DRAW_SIZE.y / 2.0 + 8.0, 3.0),
+                    // Crew badges fan out so they don't cover each other.
+                    transform: Transform::from_xyz([0.0, -34.0, 34.0][slot.min(2) as usize], UNCLE_DRAW_SIZE.y / 2.0 + 8.0, 3.0),
                     ..default()
                 })
                 .with_children(|badge| {
@@ -160,8 +165,14 @@ pub(crate) fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool
 pub(crate) fn uncle_at(uncles: &[(Entity, &Uncle)], world: Vec2, tile: UVec2) -> Option<Entity> {
     uncles
         .iter()
-        .find(|(_, u)| u.trip != UncleTrip::Fishing && point_in_square(world, u.pos, TILE_SIZE / 2.0))
-        .or_else(|| uncles.iter().find(|(_, u)| u.trip == UncleTrip::Fishing && u.x as u32 == tile.x && u.y as u32 == tile.y))
+        .find(|(_, u)| u.state != UncleState::Fishing && point_in_square(world, u.pos, TILE_SIZE / 2.0))
+        .or_else(|| {
+            // A crew shares the tile: pick whoever stands nearest the cursor.
+            uncles
+                .iter()
+                .filter(|(_, u)| u.state == UncleState::Fishing && u.x as u32 == tile.x && u.y as u32 == tile.y)
+                .min_by(|a, b| a.1.pos.distance(world).total_cmp(&b.1.pos.distance(world)))
+        })
         .map(|(e, _)| *e)
 }
 
@@ -171,6 +182,7 @@ pub enum BuildRefused {
     WrongTerrain,
     Occupied,
     TooPoor,
+    Locked,
 }
 
 /// Hires `uncle_type` onto coast tile (x, y), paying for them.
@@ -181,7 +193,8 @@ pub(crate) fn try_hire(
     world_art: &WorldArt,
     game_state: &mut GameState,
     grid: &TileGrid,
-    occupied: bool,
+    lease: &LandLease,
+    crew: &[u8],
     uncle_type: UncleType,
     x: usize,
     y: usize,
@@ -189,16 +202,20 @@ pub(crate) fn try_hire(
     if grid.at(x as i32, y as i32) != Some(TileType::CoastalLand) {
         return Err(BuildRefused::WrongTerrain);
     }
-    if occupied {
-        return Err(BuildRefused::Occupied);
+    if !lease.contains(x, y) {
+        return Err(BuildRefused::Locked);
     }
+    // Up to CREW_MAX uncles per coast tile; the newcomer takes the first free spot.
+    let Some(slot) = (0..CREW_MAX as u8).find(|s| !crew.contains(s)) else {
+        return Err(BuildRefused::Occupied);
+    };
     let cost = uncle_type.cost();
     if game_state.gold < cost {
         return Err(BuildRefused::TooPoor);
     }
     let facing = choose_facing(x, y, |x, y| grid.at(x, y) == Some(TileType::Water));
     game_state.gold -= cost;
-    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new());
+    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot);
     Ok(())
 }
 
@@ -208,6 +225,7 @@ pub(crate) fn try_dig_pond(
     world_art: &WorldArt,
     game_state: &mut GameState,
     grid: &TileGrid,
+    lease: &LandLease,
     occupied: bool,
     x: usize,
     y: usize,
@@ -215,6 +233,9 @@ pub(crate) fn try_dig_pond(
 ) -> Result<(), BuildRefused> {
     if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
         return Err(BuildRefused::WrongTerrain);
+    }
+    if !lease.contains(x, y) {
+        return Err(BuildRefused::Locked);
     }
     if occupied {
         return Err(BuildRefused::Occupied);
@@ -238,7 +259,12 @@ pub(crate) fn tile_taken(
 ) -> bool {
     uncles.into_iter().any(|p| p == (x, y))
         || ponds.iter().any(|p| p.x == x && p.y == y)
-        || market.iter().any(|m| m.x == x && m.y == y)
+        || market.iter().any(|m| m.covers(x, y))
+}
+
+/// Crew slots taken on coast tile (x, y).
+pub(crate) fn crew_slots<'a>(uncles: impl Iterator<Item = &'a Uncle>, x: usize, y: usize) -> Vec<u8> {
+    uncles.filter(|u| u.x == x && u.y == y).map(|u| u.slot).collect()
 }
 
 /// Left press on the board: bonk a raider; press an uncle to select them (waking
@@ -265,7 +291,7 @@ pub fn handle_board_click(
         EventWriter<UncleWokenEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
-    market_q: Query<&MarketTile>,
+    (market_q, lease): (Query<&MarketTile>, Res<LandLease>),
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) || pointer.over_ui || menu.tile.is_some() {
         return;
@@ -301,13 +327,14 @@ pub fn handle_board_click(
 
     let (x, y) = (tile.x as usize, tile.y as usize);
     let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
-    // Wrong terrain or not enough gold: the click just does nothing.
+    // Wrong terrain, locked land or not enough gold: the click just does nothing.
     let _ = match selected_build.0 {
         BuildSelection::ShrimpPond => {
-            try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, taken, x, y, &mut pond_built)
+            try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built)
         }
         BuildSelection::Uncle(uncle_type) => {
-            try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, taken, uncle_type, x, y)
+            let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
+            try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y)
         }
     };
 }
@@ -363,7 +390,7 @@ pub fn update_selection_bracket(
     match selected_q.get_single() {
         Ok(uncle) => {
             // Follows the uncle on their walk to market and back.
-            transform.translation = uncle.pos.extend(if uncle.trip == UncleTrip::Fishing { 1.5 } else { 2.55 });
+            transform.translation = uncle.pos.extend(if uncle.state == UncleState::Fishing { 1.5 } else { 2.55 });
             *visibility = Visibility::Visible;
         }
         Err(_) => *visibility = Visibility::Hidden,

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
-use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, UncleTrip, UncleType};
+use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, UncleState, UncleType};
 use crate::constants::*;
 use crate::data_loader::PartCatalog;
 use crate::events::FishCaughtEvent;
@@ -20,7 +20,7 @@ pub fn uncle_fishing_system(
     for (entity, mut uncle) in uncles_q.iter_mut() {
         // Full baskets and uncles on the road to market don't fish.
         // Sleeping uncles don't either.
-        if uncle.basket.is_full() || uncle.trip != UncleTrip::Fishing || uncle.mood.is_asleep() {
+        if uncle.basket.is_full() || uncle.state != UncleState::Fishing || uncle.mood.is_asleep() {
             continue;
         }
 
@@ -90,6 +90,7 @@ pub fn roll_modular_fish(
     let value = (FISH_BASE_VALUE * mult * synergy_mult).round().max(1.0) as u32;
 
     Fish {
+        thrash: None,
         name: display_name(&parts),
         signature: parts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(":"),
         rarity: FishRarity::from_points(points),
