@@ -411,4 +411,23 @@ mod tests {
         assert_eq!(sale_value(100, 1.45, 1.0, 1.0), 145);
         assert_eq!(sale_value(100, 2.0, 1.5, 0.5), 150);
     }
+
+    #[test]
+    fn haul_bonus_starts_with_the_second_fish() {
+        use crate::components::{haul_multiplier, LoreTag, UncleType};
+        let mut rng = <rand_chacha::ChaCha8Rng as rand::SeedableRng>::seed_from_u64(3);
+        let mut fish = crate::systems::gameplay::roll_modular_fish(
+            &mut rng,
+            &crate::data_loader::PartCatalog::embedded(),
+            0.0,
+            UncleType::Mongolian,
+        );
+        for p in [&mut fish.parts.aura, &mut fish.parts.tech_mod, &mut fish.parts.species, &mut fish.parts.tail] {
+            p.tag = LoreTag::Standard;
+        }
+        assert_eq!(haul_multiplier(&[]).0, 1.0);
+        assert_eq!(haul_multiplier(&[fish.clone()]).0, 1.0);
+        assert!((haul_multiplier(&vec![fish.clone(); 2]).0 - 1.15).abs() < 1e-6);
+        assert!((haul_multiplier(&vec![fish; 5]).0 - 1.6).abs() < 1e-6);
+    }
 }
