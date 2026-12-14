@@ -48,7 +48,8 @@ fn main() {
         // Resources
         .init_resource::<GameState>()
         .init_resource::<WorldSeed>()
-        .init_resource::<SelectedUncle>()
+        .init_resource::<SelectedBuild>()
+        .init_resource::<ShrimpMarket>()
         .init_resource::<DayNightCycle>()
         .init_resource::<FishDex>()
         .init_resource::<art::fish::FishSprites>()
@@ -66,18 +67,22 @@ fn main() {
         .add_systems(Startup, (setup::setup_camera, (art::load_ui_assets, setup::setup_ui).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Update, (
-            gameplay::handle_uncle_placement,  // Handles both placement AND selection
+            gameplay::handle_board_click,  // hire, dig ponds, select uncles
             tilemap::regenerate_world_if_empty,
             gameplay::remove_fish_from_basket,
             ui::handle_uncle_selection,
             ui::uncle_hotkeys,
             ui::handle_new_world,
+            gameplay::shrimp_market_input,
         ).in_set(GameSet::Input))
         .add_systems(Update, (
             day_night::day_night_cycle_system,
             gameplay::uncle_fishing_system,
             gameplay::fish_escape_system,
             gameplay::cooldown_update_system,
+            gameplay::shrimp_production_system,
+            gameplay::shrimp_price_system,
+            gameplay::chum_buff_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -96,6 +101,7 @@ fn main() {
             ui::cash_out_button_visual,
             ui::uncle_button_visual,
             ui::update_fishdex_display,
+            ui::update_shrimp_market_ui,
             day_night::update_day_night_ui,
             tilemap::update_day_tint,
             gameplay::update_uncle_badges,

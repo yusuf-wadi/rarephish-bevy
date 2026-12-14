@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use std::collections::HashSet;
+use rand::Rng;
+use std::collections::{HashSet, VecDeque};
 use crate::components::{Fish, UncleType};
 use crate::constants::*;
 
@@ -128,17 +129,94 @@ impl WorldSeed {
     }
 }
 
-/// Currently selected uncle type for placement
-#[derive(Resource)]
-pub struct SelectedUncle {
-    pub uncle_type: UncleType,
+/// What a click on an empty tile builds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildSelection {
+    /// Hire this uncle onto a coast tile.
+    Uncle(UncleType),
+    /// Dig a shrimp pond on a steppe tile.
+    ShrimpPond,
 }
 
-impl Default for SelectedUncle {
+#[derive(Resource)]
+pub struct SelectedBuild(pub BuildSelection);
+
+impl Default for SelectedBuild {
+    fn default() -> Self {
+        Self(BuildSelection::Uncle(UncleType::Mongolian))
+    }
+}
+
+/// Shrimp Index V3: pooled biomass from every pond, its gold-per-ton price, and
+/// the chum buff that burning biomass buys.
+#[derive(Resource)]
+pub struct ShrimpMarket {
+    pub biomass_tons: f32,
+    pub index_v3_price: f32,
+    pub price_tick_timer: Timer,
+    /// Seconds of chum luck left; above zero, uncles roll rarer parts.
+    pub chum_buff_remaining: f32,
+    /// Recent prices, oldest first, for the sparkline.
+    pub price_history: VecDeque<f32>,
+}
+
+impl Default for ShrimpMarket {
     fn default() -> Self {
         Self {
-            uncle_type: UncleType::Mongolian,
+            biomass_tons: 0.0,
+            index_v3_price: SHRIMP_PRICE_START,
+            price_tick_timer: Timer::from_seconds(SHRIMP_PRICE_TICK_SECONDS, TimerMode::Repeating),
+            chum_buff_remaining: 0.0,
+            price_history: VecDeque::from(vec![SHRIMP_PRICE_START; SHRIMP_PRICE_HISTORY]),
         }
+    }
+}
+
+impl ShrimpMarket {
+    /// Gold the current biomass would fetch right now.
+    pub fn futures_value(&self) -> u32 {
+        (self.biomass_tons * self.index_v3_price).floor() as u32
+    }
+
+    /// Extra part luck while chum is in the water.
+    pub fn chum_luck(&self) -> f32 {
+        if self.chum_buff_remaining > 0.0 { CHUM_LUCK_BONUS } else { 0.0 }
+    }
+
+    /// Moves the price by up to SHRIMP_PRICE_STEP, with a gentle pull back to
+    /// the middle of the band so it doesn't sit pinned at either end.
+    pub fn step_price(&mut self, rng: &mut ChaCha8Rng) {
+        let mid = (SHRIMP_PRICE_MIN + SHRIMP_PRICE_MAX) / 2.0;
+        let step = rng.gen_range(-SHRIMP_PRICE_STEP..=SHRIMP_PRICE_STEP)
+            + (mid - self.index_v3_price) * SHRIMP_PRICE_REVERSION;
+        self.index_v3_price = (self.index_v3_price + step).clamp(SHRIMP_PRICE_MIN, SHRIMP_PRICE_MAX);
+        self.price_history.push_back(self.index_v3_price);
+        while self.price_history.len() > SHRIMP_PRICE_HISTORY {
+            self.price_history.pop_front();
+        }
+    }
+
+    /// Sells all biomass at the current price. Returns (tons, gold), or None if
+    /// there's nothing worth a coin yet.
+    pub fn sell_futures(&mut self) -> Option<(f32, u32)> {
+        let gold = self.futures_value();
+        if gold == 0 {
+            return None;
+        }
+        let tons = self.biomass_tons;
+        self.biomass_tons = 0.0;
+        Some((tons, gold))
+    }
+
+    /// Burns CHUM_COST_TONS for CHUM_DURATION_SECONDS of luck. A second batch
+    /// stacks onto the time left. False if there isn't enough biomass.
+    pub fn deploy_chum(&mut self) -> bool {
+        if self.biomass_tons < CHUM_COST_TONS {
+            return false;
+        }
+        self.biomass_tons -= CHUM_COST_TONS;
+        self.chum_buff_remaining += CHUM_DURATION_SECONDS;
+        true
     }
 }
 
@@ -156,5 +234,33 @@ impl FishDex {
             self.best_catch = Some((fish.name.clone(), fish.value));
         }
         self.discovered_signatures.insert(fish.signature.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn price_stays_in_band() {
+        let mut market = ShrimpMarket::default();
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        for _ in 0..2000 {
+            market.step_price(&mut rng);
+            assert!((SHRIMP_PRICE_MIN..=SHRIMP_PRICE_MAX).contains(&market.index_v3_price));
+        }
+        assert_eq!(market.price_history.len(), SHRIMP_PRICE_HISTORY);
+    }
+
+    #[test]
+    fn selling_and_chum_spend_biomass() {
+        let mut market = ShrimpMarket { biomass_tons: 60.0, index_v3_price: 5.0, ..default() };
+        assert!(market.deploy_chum());
+        assert_eq!(market.biomass_tons, 10.0);
+        assert_eq!(market.chum_luck(), CHUM_LUCK_BONUS);
+        assert!(!market.deploy_chum(), "only 10 tons left");
+        assert_eq!(market.sell_futures(), Some((10.0, 50)));
+        assert_eq!(market.biomass_tons, 0.0);
+        assert_eq!(market.sell_futures(), None);
     }
 }

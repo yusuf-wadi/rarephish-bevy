@@ -5,13 +5,14 @@ use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, U
 use crate::constants::*;
 use crate::data_loader::PartCatalog;
 use crate::events::FishCaughtEvent;
-use crate::resources::WorldSeed;
+use crate::resources::{ShrimpMarket, WorldSeed};
 
 /// Updates fishing timers and adds fish to individual uncle baskets
 pub fn uncle_fishing_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
     catalog: Res<PartCatalog>,
+    market: Res<ShrimpMarket>,
     time: Res<Time>,
     mut caught_events: EventWriter<FishCaughtEvent>,
 ) {
@@ -23,7 +24,7 @@ pub fn uncle_fishing_system(
         uncle.fishing_timer.tick(time.delta());
 
         if uncle.fishing_timer.just_finished() {
-            let luck = uncle.uncle_type.part_luck();
+            let luck = uncle.uncle_type.part_luck() + market.chum_luck();
             let fish = roll_modular_fish(&mut world_seed.rng, &catalog, luck, uncle.uncle_type);
             caught_events.send(FishCaughtEvent { uncle: entity, fish: fish.clone() });
             uncle.basket.add_fish(fish);

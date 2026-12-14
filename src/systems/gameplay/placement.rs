@@ -1,9 +1,10 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use crate::components::{SelectedUncleMarker, SelectionBracket, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
-use crate::art::{fishing, palette, UiAssets, WorldArt};
+use crate::components::{SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
+use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
-use crate::resources::{GameState, SelectedUncle};
+use crate::events::ShrimpPondBuiltEvent;
+use crate::resources::{BuildSelection, GameState, SelectedBuild};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
 const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
@@ -94,6 +95,27 @@ fn spawn_uncle(
         });
 }
 
+/// Digs a shrimp pond on a steppe tile.
+fn spawn_shrimp_pond(commands: &mut Commands, world_art: &WorldArt, tile_pos: Vec2, x: usize, y: usize) {
+    commands.spawn((
+        ShrimpPond {
+            x,
+            y,
+            euro_shrimp_units: SHRIMP_POND_UNITS,
+            harvest_timer: Timer::from_seconds(SHRIMP_HARVEST_SECONDS, TimerMode::Repeating),
+        },
+        SpriteBundle {
+            texture: world_art.pond_frames[0].clone(),
+            transform: Transform::from_xyz(tile_pos.x, tile_pos.y, 1.0),
+            sprite: Sprite {
+                custom_size: Some(Vec2::splat(shrimp::POND_PX as f32 * PIXEL_SCALE)),
+                ..default()
+            },
+            ..default()
+        },
+    ));
+}
+
 fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
     point.x >= center.x - half_size
         && point.x <= center.x + half_size
@@ -101,19 +123,22 @@ fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
         && point.y <= center.y + half_size
 }
 
-/// Left click: select the uncle on that tile, or hire one onto an empty coast tile.
-pub fn handle_uncle_placement(
+/// Left click: select the uncle on that tile, hire the chosen uncle onto an
+/// empty coast tile, or dig a shrimp pond on an empty steppe tile.
+pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     camera_q: Query<(&Camera, &GlobalTransform)>,
     tiles_q: Query<(&Tile, &Transform)>,
     uncles_q: Query<(Entity, &Uncle)>,
+    ponds_q: Query<&ShrimpPond>,
     mut commands: Commands,
     ui: Res<UiAssets>,
     world_art: Res<WorldArt>,
     mut game_state: ResMut<GameState>,
-    selected_uncle: Res<SelectedUncle>,
+    selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
+    mut pond_built: EventWriter<ShrimpPondBuiltEvent>,
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) {
         return;
@@ -140,12 +165,27 @@ pub fn handle_uncle_placement(
         return;
     }
 
+    let uncle_type = match selected_build.0 {
+        BuildSelection::Uncle(uncle_type) => uncle_type,
+        BuildSelection::ShrimpPond => {
+            // Ponds go on steppe, away from the water.
+            let taken = ponds_q.iter().any(|p| p.x == tile.x && p.y == tile.y);
+            if tile.tile_type != TileType::InlandLand || taken || game_state.gold < SHRIMP_POND_COST {
+                return;
+            }
+            game_state.gold -= SHRIMP_POND_COST;
+            spawn_shrimp_pond(&mut commands, &world_art, tile_transform.translation.truncate(), tile.x, tile.y);
+            pond_built.send(ShrimpPondBuiltEvent { x: tile.x, y: tile.y, cost: SHRIMP_POND_COST });
+            return;
+        }
+    };
+
     // Uncles can only fish from land that touches water.
     if tile.tile_type != TileType::CoastalLand {
         return;
     }
 
-    let cost = selected_uncle.uncle_type.cost();
+    let cost = uncle_type.cost();
     if game_state.gold < cost {
         return;
     }
@@ -162,7 +202,7 @@ pub fn handle_uncle_placement(
         &mut commands,
         &ui,
         &world_art,
-        selected_uncle.uncle_type,
+        uncle_type,
         tile_transform.translation.truncate(),
         tile.x,
         tile.y,

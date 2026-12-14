@@ -4,7 +4,8 @@ use crate::art::UiAssets;
 use crate::art::fish::{FishSprites, SPRITE_H, SPRITE_W};
 use crate::components::*;
 use crate::data_loader::PartCatalog;
-use crate::resources::{DayNightCycle, FishDex, GameState, WorldSeed, SelectedUncle};
+use crate::constants::*;
+use crate::resources::{BuildSelection, DayNightCycle, FishDex, GameState, SelectedBuild, ShrimpMarket, WorldSeed};
 
 /// Top bar numbers, seed and cooldown line.
 pub fn update_ui_system(
@@ -223,22 +224,29 @@ pub fn update_basket_display(
 
 /// Click a card to choose which uncle to hire.
 pub fn handle_uncle_selection(
-    interaction_q: Query<(&Interaction, &UncleSelectButton), Changed<Interaction>>,
-    mut selected_uncle: ResMut<SelectedUncle>,
+    uncle_q: Query<(&Interaction, &UncleSelectButton), Changed<Interaction>>,
+    pond_q: Query<&Interaction, (Changed<Interaction>, With<ShrimpPondButton>)>,
+    mut selected: ResMut<SelectedBuild>,
 ) {
-    for (interaction, button) in interaction_q.iter() {
+    for (interaction, button) in uncle_q.iter() {
         if *interaction == Interaction::Pressed {
-            selected_uncle.uncle_type = button.uncle_type;
+            selected.0 = BuildSelection::Uncle(button.uncle_type);
         }
+    }
+    if pond_q.iter().any(|i| *i == Interaction::Pressed) {
+        selected.0 = BuildSelection::ShrimpPond;
     }
 }
 
-/// Keys 1-3 choose which uncle to hire.
-pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected_uncle: ResMut<SelectedUncle>) {
+/// Keys 1-3 choose which uncle to hire; 5 picks the Shrimp Pond.
+pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<SelectedBuild>) {
     for uncle in UncleType::ALL {
         if keyboard.just_pressed(uncle.hotkey()) {
-            selected_uncle.uncle_type = uncle;
+            selected.0 = BuildSelection::Uncle(uncle);
         }
+    }
+    if keyboard.just_pressed(KeyCode::Digit5) {
+        selected.0 = BuildSelection::ShrimpPond;
     }
 }
 
@@ -343,18 +351,107 @@ pub fn cash_out_button_visual(
 
 /// Hire cards: saffron border on the selected uncle, lighter on hover.
 pub fn uncle_button_visual(
-    selected: Res<SelectedUncle>,
-    mut cards: Query<(&Interaction, &UncleSelectButton, &mut BackgroundColor, &mut BorderColor)>,
+    selected: Res<SelectedBuild>,
+    mut uncle_cards: Query<(&Interaction, &UncleSelectButton, &mut BackgroundColor, &mut BorderColor)>,
+    mut pond_card: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), (With<ShrimpPondButton>, Without<UncleSelectButton>)>,
 ) {
-    for (interaction, card, mut bg, mut border) in cards.iter_mut() {
-        let is_selected = card.uncle_type == selected.uncle_type;
+    let paint = |interaction: &Interaction, is_selected: bool, bg: &mut BackgroundColor, border: &mut BorderColor| {
         *border = if is_selected { GOLD } else { BORDER }.into();
         *bg = match (interaction, is_selected) {
-            (Interaction::Hovered | Interaction::Pressed, _) => RAISED,
-            (_, true) => RAISED,
+            (Interaction::Hovered | Interaction::Pressed, _) | (_, true) => RAISED,
             _ => PANEL,
         }
         .into();
+    };
+    for (interaction, card, mut bg, mut border) in uncle_cards.iter_mut() {
+        paint(interaction, selected.0 == BuildSelection::Uncle(card.uncle_type), &mut bg, &mut border);
+    }
+    for (interaction, mut bg, mut border) in pond_card.iter_mut() {
+        paint(interaction, selected.0 == BuildSelection::ShrimpPond, &mut bg, &mut border);
+    }
+}
+
+/// Shrimp Index V3 panel: biomass, price and trend, sparkline, button states.
+pub fn update_shrimp_market_ui(
+    market: Res<ShrimpMarket>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<BiomassText>>,
+        Query<&mut Text, With<ShrimpPriceText>>,
+        Query<&mut Text, With<ShrimpTrendText>>,
+        Query<&mut Text, With<SellShrimpValueText>>,
+        Query<&mut Text, With<ChumStatusText>>,
+    )>,
+    mut bars: Query<(&PriceSparkBar, &mut Style, &mut BackgroundColor), Without<ChumBarFill>>,
+    mut chum_fill: Query<&mut Style, With<ChumBarFill>>,
+    mut sell_btn: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), (With<SellShrimpButton>, Without<PriceSparkBar>)>,
+    mut chum_btn: Query<
+        (&Interaction, &mut BackgroundColor, &mut BorderColor),
+        (With<ChumButton>, Without<SellShrimpButton>, Without<PriceSparkBar>),
+    >,
+) {
+    if !market.is_changed() {
+        return;
+    }
+    let price = market.index_v3_price;
+    let prev = market.price_history.iter().rev().nth(1).copied().unwrap_or(price);
+
+    if let Ok(mut t) = texts.p0().get_single_mut() {
+        t.sections[0].value = format!("{:.1}t", market.biomass_tons);
+    }
+    if let Ok(mut t) = texts.p1().get_single_mut() {
+        t.sections[0].value = format!("{price:.2}");
+    }
+    if let Ok(mut t) = texts.p2().get_single_mut() {
+        let (arrow, color) = if price > prev + 0.005 {
+            ("▲", GOOD)
+        } else if price < prev - 0.005 {
+            ("▼", ALERT)
+        } else {
+            ("-", TEXT_MUTED)
+        };
+        t.sections[0].value = arrow.to_string();
+        t.sections[0].style.color = color;
+    }
+    let value = market.futures_value();
+    if let Ok(mut t) = texts.p3().get_single_mut() {
+        t.sections[0].value = if value > 0 { format!("= {value}g now") } else { "nothing to sell".to_string() };
+        t.sections[0].style.color = if value > 0 { GOLD } else { TEXT_MUTED };
+    }
+    let chum_ready = market.biomass_tons >= CHUM_COST_TONS;
+    if let Ok(mut t) = texts.p4().get_single_mut() {
+        if market.chum_buff_remaining > 0.0 {
+            t.sections[0].value = format!("ACTIVE · {:.0}s left", market.chum_buff_remaining.ceil());
+            t.sections[0].style.color = CORAL;
+        } else {
+            t.sections[0].value =
+                format!("{:.0}t · +{:.2} luck {:.0}s", CHUM_COST_TONS, CHUM_LUCK_BONUS, CHUM_DURATION_SECONDS);
+            t.sections[0].style.color = if chum_ready { TEXT_MAIN } else { TEXT_MUTED };
+        }
+    }
+
+    // Sparkline: bar height spans the price band; the newest bar is lit.
+    let last = market.price_history.len().saturating_sub(1);
+    for (bar, mut style, mut bg) in bars.iter_mut() {
+        let Some(&p) = market.price_history.get(bar.0) else { continue };
+        let t = (p - SHRIMP_PRICE_MIN) / (SHRIMP_PRICE_MAX - SHRIMP_PRICE_MIN);
+        style.height = Val::Percent(12.0 + 88.0 * t);
+        *bg = if bar.0 == last { GOLD } else if t > 0.5 { palette::color(SHALLOW[1]) } else { BORDER }.into();
+    }
+
+    if let Ok(mut style) = chum_fill.get_single_mut() {
+        style.width = Val::Percent((market.chum_buff_remaining / CHUM_DURATION_SECONDS).min(1.0) * 100.0);
+    }
+
+    let paint = |interaction: &Interaction, enabled: bool, fill: Color, bg: &mut BackgroundColor, border: &mut BorderColor| {
+        let hovered = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        *bg = if enabled { fill } else { PANEL }.into();
+        *border = if enabled && hovered { GOLD } else if enabled { fill } else { BORDER }.into();
+    };
+    if let Ok((interaction, mut bg, mut border)) = sell_btn.get_single_mut() {
+        paint(interaction, value > 0, palette::color(SHALLOW[0]), &mut bg, &mut border);
+    }
+    if let Ok((interaction, mut bg, mut border)) = chum_btn.get_single_mut() {
+        paint(interaction, chum_ready, palette::color(SHRIMP[0]), &mut bg, &mut border);
     }
 }
 
@@ -367,6 +464,8 @@ pub fn handle_new_world(
     mut fishdex: ResMut<FishDex>,
     tiles_q: Query<Entity, With<Tile>>,
     uncles_q: Query<Entity, With<Uncle>>,
+    ponds_q: Query<Entity, With<ShrimpPond>>,
+    mut market: ResMut<ShrimpMarket>,
 ) {
     for interaction in interaction_q.iter() {
         if *interaction == Interaction::Pressed {
@@ -383,6 +482,10 @@ pub fn handle_new_world(
             for entity in uncles_q.iter() {
                 commands.entity(entity).despawn();
             }
+            for entity in ponds_q.iter() {
+                commands.entity(entity).despawn();
+            }
+            *market = ShrimpMarket::default();
         }
     }
 }

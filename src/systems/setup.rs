@@ -2,6 +2,7 @@ use bevy::prelude::*;
 use crate::art::palette::{self, *};
 use crate::art::UiAssets;
 use crate::components::*;
+use crate::constants::*;
 
 /// Window is 1400 x 900. These keep the board centered in the gap between panels.
 pub const OUTER_PAD: f32 = 16.0;
@@ -213,61 +214,211 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             spawn_uncle_card(side, ui, uncle);
         }
 
-        // Shrimp Pond teaser (Phase 3)
-        side.spawn(NodeBundle {
-            style: Style {
-                padding: UiRect::all(Val::Px(12.0)),
-                column_gap: Val::Px(10.0),
-                align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(2.0)),
-                ..default()
-            },
-            background_color: PANEL.into(),
-            border_color: BORDER.into(),
-            border_radius: BorderRadius::all(Val::Px(12.0)),
-            ..default()
-        })
-        .with_children(|card| {
-            card.spawn(icon(&ui.lock, 20.0, 20.0));
-            card.spawn(NodeBundle {
-                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() },
-                ..default()
-            })
-            .with_children(|col| {
-                col.spawn(text("Shrimp Pond", &ui.body_bold, 13.0, TEXT_MUTED));
-                col.spawn(text("steppe only · coming soon", &ui.body, 10.0, BORDER));
-            });
-        });
+        spawn_pond_card(side, ui);
 
         side.spawn(spacer());
 
-        side.spawn(text("TERRAIN", &ui.display, 16.0, TEXT_MUTED));
-        for (rgb, label) in [
-            (GRASS[2], "Coast · uncles fish here"),
-            (STEPPE[2], "Steppe · ponds later"),
-            (SHALLOW[1], "Water"),
-        ] {
-            side.spawn(NodeBundle {
-                style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
-                ..default()
-            })
-            .with_children(|row| {
-                row.spawn(NodeBundle {
-                    style: Style { width: Val::Px(14.0), height: Val::Px(14.0), ..default() },
-                    background_color: palette::color(rgb).into(),
-                    border_radius: BorderRadius::all(Val::Px(3.0)),
-                    ..default()
-                });
-                row.spawn(text(label, &ui.body, 11.0, TEXT_MUTED));
-            });
-        }
+        spawn_shrimp_market(side, ui);
+
         side.spawn(text(
-            "Click a coast tile to hire.\nClick an uncle to open their basket.",
+            "Coast tiles: uncles. Steppe tiles: ponds.\nClick an uncle to open their basket.",
             &ui.body,
             10.0,
-            BORDER,
+            TEXT_MUTED,
         ));
     });
+}
+
+/// The little "1" / "5" key chip on a hire card.
+fn key_chip(parent: &mut ChildBuilder, ui: &UiAssets, label: &str) {
+    parent
+        .spawn(NodeBundle {
+            style: Style {
+                width: Val::Px(22.0),
+                height: Val::Px(18.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                margin: UiRect::top(Val::Px(2.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            background_color: BG.into(),
+            border_color: BORDER.into(),
+            border_radius: BorderRadius::all(Val::Px(4.0)),
+            ..default()
+        })
+        .with_children(|key| {
+            key.spawn(text(label, &ui.body_bold, 11.0, TEXT_MAIN));
+        });
+}
+
+fn spawn_pond_card(parent: &mut ChildBuilder, ui: &UiAssets) {
+    parent
+        .spawn((
+            ButtonBundle {
+                style: Style {
+                    padding: UiRect::all(Val::Px(8.0)),
+                    column_gap: Val::Px(10.0),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                background_color: PANEL.into(),
+                border_color: BORDER.into(),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                ..default()
+            },
+            ShrimpPondButton,
+        ))
+        .with_children(|card| {
+            // Pond on a steppe swatch
+            card.spawn(NodeBundle {
+                style: Style {
+                    width: Val::Px(64.0),
+                    height: Val::Px(64.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                background_color: palette::color(STEPPE[2]).into(),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
+                ..default()
+            })
+            .with_children(|frame| {
+                frame.spawn(icon(&ui.pond, 48.0, 48.0));
+            });
+
+            card.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn(text("Shrimp Pond", &ui.body_bold, 15.0, TEXT_MAIN));
+                col.spawn(text("Euro Shrimp · steppe", &ui.body, 11.0, CORAL));
+                let tons_per_sec = SHRIMP_POND_UNITS as f32 * SHRIMP_TONS_PER_UNIT / SHRIMP_HARVEST_SECONDS;
+                col.spawn(text(format!("{}g · {:.1}t/s", SHRIMP_POND_COST, tons_per_sec), &ui.body, 11.0, GOLD));
+                key_chip(col, ui, "5");
+            });
+        });
+}
+
+/// Shrimp Index V3: biomass, price with a sparkline, and the V / C actions.
+fn spawn_shrimp_market(side: &mut ChildBuilder, ui: &UiAssets) {
+    side.spawn(text("SHRIMP INDEX V3", &ui.display, 16.0, TEXT_MUTED));
+
+    // Biomass and price
+    side.spawn(NodeBundle {
+        style: Style { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() },
+        ..default()
+    })
+    .with_children(|row| {
+        row.spawn(icon(&ui.shrimp, 18.0, 18.0));
+        row.spawn((text("0.0t", &ui.display, 16.0, CORAL), BiomassText));
+        row.spawn(spacer());
+        row.spawn((text("6.00", &ui.display, 16.0, GOLD), ShrimpPriceText));
+        row.spawn(text("g/t", &ui.body, 10.0, TEXT_MUTED));
+        row.spawn((text("-", &ui.body_bold, 12.0, TEXT_MUTED), ShrimpTrendText));
+    });
+
+    // Price sparkline
+    side.spawn(NodeBundle {
+        style: Style {
+            height: Val::Px(40.0),
+            padding: UiRect::all(Val::Px(4.0)),
+            column_gap: Val::Px(2.0),
+            align_items: AlignItems::FlexEnd,
+            ..default()
+        },
+        background_color: BG.into(),
+        border_radius: BorderRadius::all(Val::Px(8.0)),
+        ..default()
+    })
+    .with_children(|chart| {
+        for i in 0..SHRIMP_PRICE_HISTORY {
+            chart.spawn((
+                NodeBundle {
+                    style: Style { width: Val::Px(6.0), height: Val::Percent(40.0), ..default() },
+                    background_color: BORDER.into(),
+                    border_radius: BorderRadius::top(Val::Px(2.0)),
+                    ..default()
+                },
+                PriceSparkBar(i),
+            ));
+        }
+    });
+
+    market_button(side, ui, "SELL FUTURES", "V", SellShrimpButton, None, |col| {
+        col.spawn((text("nothing to sell", &ui.body, 10.0, TEXT_MUTED), SellShrimpValueText));
+    });
+
+    market_button(side, ui, "DEPLOY CHUM", "C", ChumButton, Some(&ui.chum), |col| {
+        col.spawn((
+            text(format!("{:.0}t · +{:.2} luck {:.0}s", CHUM_COST_TONS, CHUM_LUCK_BONUS, CHUM_DURATION_SECONDS), &ui.body, 10.0, TEXT_MUTED),
+            ChumStatusText,
+        ));
+    });
+
+    // Chum time left
+    side.spawn(NodeBundle {
+        style: Style { height: Val::Px(4.0), ..default() },
+        background_color: BG.into(),
+        border_radius: BorderRadius::all(Val::Px(2.0)),
+        ..default()
+    })
+    .with_children(|bar| {
+        bar.spawn((
+            NodeBundle {
+                style: Style { width: Val::Percent(0.0), ..default() },
+                background_color: CORAL.into(),
+                border_radius: BorderRadius::all(Val::Px(2.0)),
+                ..default()
+            },
+            ChumBarFill,
+        ));
+    });
+}
+
+fn market_button<M: Component>(
+    parent: &mut ChildBuilder,
+    ui: &UiAssets,
+    label: &str,
+    key: &str,
+    marker: M,
+    image: Option<&Handle<Image>>,
+    detail: impl FnOnce(&mut ChildBuilder),
+) {
+    parent
+        .spawn((
+            ButtonBundle {
+                style: Style {
+                    height: Val::Px(46.0),
+                    padding: UiRect::horizontal(Val::Px(12.0)),
+                    column_gap: Val::Px(8.0),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                background_color: PANEL.into(),
+                border_color: BORDER.into(),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                ..default()
+            },
+            marker,
+        ))
+        .with_children(|b| {
+            if let Some(image) = image {
+                b.spawn(icon(image, 18.0, 18.0));
+            }
+            b.spawn(NodeBundle {
+                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), flex_grow: 1.0, ..default() },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn(text(label, &ui.display, 14.0, TEXT_MAIN));
+                detail(col);
+            });
+            b.spawn(text(key, &ui.body_bold, 11.0, TEXT_MAIN));
+        });
 }
 
 fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) {
@@ -324,24 +475,7 @@ fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) 
                     11.0,
                     GOLD,
                 ));
-                col.spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Px(22.0),
-                        height: Val::Px(18.0),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        margin: UiRect::top(Val::Px(2.0)),
-                        border: UiRect::all(Val::Px(1.0)),
-                        ..default()
-                    },
-                    background_color: BG.into(),
-                    border_color: BORDER.into(),
-                    border_radius: BorderRadius::all(Val::Px(4.0)),
-                    ..default()
-                })
-                .with_children(|key| {
-                    key.spawn(text(uncle.hotkey_label(), &ui.body_bold, 11.0, TEXT_MAIN));
-                });
+                key_chip(col, ui, uncle.hotkey_label());
             });
         });
 }
