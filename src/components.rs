@@ -187,8 +187,8 @@ pub struct Fish {
     pub value: u32,
     /// True when 3+ parts share a non-Standard lore tag (2x value).
     pub synergy: bool,
+    /// Seconds since the catch; escape risk climbs with it.
     pub time_alive: f32,
-    pub failed_escape_attempts: u32,
     pub caught_by_uncle: UncleType,
 }
 
@@ -235,40 +235,18 @@ pub enum LoreTag {
 }
 
 impl Fish {
-    pub fn get_phase(&self) -> MetabolicPhase {
-        if self.time_alive < crate::constants::BURST_PHASE_DURATION {
-            MetabolicPhase::Burst
-        } else if self.time_alive < crate::constants::BURST_PHASE_DURATION + crate::constants::STOCHASTIC_PHASE_DURATION {
-            MetabolicPhase::Stochastic
-        } else {
-            MetabolicPhase::Fatigue
-        }
-    }
-
+    /// Escape chance per second. Starts small and climbs the longer the fish
+    /// sits in the basket, faster for rarer fish: holding for one more rare
+    /// pull is a gamble.
     pub fn calculate_escape_chance(&self) -> f32 {
         use crate::constants::*;
-
-        let phase_base = match self.get_phase() {
-            MetabolicPhase::Burst => BURST_ESCAPE_BASE,
-            MetabolicPhase::Stochastic => STOCHASTIC_ESCAPE_BASE,
-            MetabolicPhase::Fatigue => FATIGUE_ESCAPE_BASE,
-        };
-
-        let rarity_mult = self.rarity.escape_multiplier();
-        let parts_mult = self.parts.escape_multiplier();
-        let uncle_mult = self.caught_by_uncle.retention_multiplier();
-        let failed_reduction = self.failed_escape_attempts as f32 * ESCAPE_REDUCTION_PER_FAIL;
-
-        (phase_base * rarity_mult * parts_mult * uncle_mult - failed_reduction)
-            .max(MIN_ESCAPE_CHANCE)
+        let restless = 1.0 + self.time_alive / RESTLESS_RAMP_SECONDS;
+        RESTLESS_BASE
+            * restless
+            * self.rarity.escape_multiplier()
+            * self.parts.escape_multiplier()
+            * self.caught_by_uncle.retention_multiplier()
     }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum MetabolicPhase {
-    Burst,
-    Stochastic,
-    Fatigue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]

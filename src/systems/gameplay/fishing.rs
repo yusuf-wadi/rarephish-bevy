@@ -94,7 +94,6 @@ pub fn roll_modular_fish(
         synergy,
         parts,
         time_alive: 0.0,
-        failed_escape_attempts: 0,
         caught_by_uncle: caught_by,
     }
 }

@@ -72,9 +72,9 @@ fn ui_text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Colo
     TextBundle::from_section(value, TextStyle { font: font.clone(), font_size: size, color })
 }
 
-/// Escape chance per second, scaled to fill the risk bar. 0.3/s or more reads as full.
+/// Escape chance per second, scaled to fill the risk bar. 4%/s or more reads as full.
 fn risk_fraction(fish: &Fish) -> f32 {
-    (fish.calculate_escape_chance() / 0.3).clamp(0.04, 1.0)
+    (fish.calculate_escape_chance() / 0.04).clamp(0.04, 1.0)
 }
 
 /// Rebuilds the fish cards for the selected uncle whenever their basket changes.

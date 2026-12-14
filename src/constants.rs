@@ -91,31 +91,19 @@ pub const RARE_MIN_POINTS: u32 = 29;
 pub const ELITE_MIN_POINTS: u32 = 45;
 pub const SOVEREIGN_MIN_POINTS: u32 = 60;
 
-// === Fish Escape Physics Model ===
-// Based on biased random walk research for fish flopping mechanics
+// === Fish escape: the longer a fish waits in the basket, the more restless it gets ===
+// Escape chance per second = RESTLESS_BASE x (1 + seconds held / RESTLESS_RAMP_SECONDS)
+// x rarity x parts x uncle retention. Over one 30s cooldown that loses roughly
+// 10% of commons, 20% of uncommons, 35% of rares, 50% of elites, 60% of sovereigns.
+pub const RESTLESS_BASE: f32 = 0.0042;
+pub const RESTLESS_RAMP_SECONDS: f32 = 20.0;
 
-// Metabolic Phases (time-based)
-pub const BURST_PHASE_DURATION: f32 = 10.0;      // 0-10 seconds: high intensity
-pub const STOCHASTIC_PHASE_DURATION: f32 = 20.0; // 10-30 seconds: lactic buildup
-pub const FATIGUE_PHASE_START: f32 = 30.0;       // 30+ seconds: exhaustion
-
-// Base escape probabilities per phase (per second, not per frame)
-// These represent "flop frequency" × "success chance per flop"
-pub const BURST_ESCAPE_BASE: f32 = 0.15;       // 15% per second (3-5 Hz flops)
-pub const STOCHASTIC_ESCAPE_BASE: f32 = 0.08;  // 8% per second (1-2 Hz flops)
-pub const FATIGUE_ESCAPE_BASE: f32 = 0.02;     // 2% per second (<0.5 Hz flops)
-
-// Escape reduction per failed attempt (represents building "distance to safety")
-// Each failed flop moves fish slightly away or at wrong angle
-pub const ESCAPE_REDUCTION_PER_FAIL: f32 = 0.02; // -2% per failed attempt
-pub const MIN_ESCAPE_CHANCE: f32 = 0.001;        // Never goes below 0.1%
-
-// Rarity modifiers (rarer fish are stronger/more desperate)
-pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.6;    // 60% of base
-pub const UNCOMMON_ESCAPE_MULTIPLIER: f32 = 1.0;  // 100% of base  
-pub const RARE_ESCAPE_MULTIPLIER: f32 = 1.4;      // 140% of base (more vigorous)
-pub const ELITE_ESCAPE_MULTIPLIER: f32 = 1.7;
-pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 2.0;
+// Rarity modifiers (rarer fish are stronger and more desperate)
+pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.5;
+pub const UNCOMMON_ESCAPE_MULTIPLIER: f32 = 1.0;
+pub const RARE_ESCAPE_MULTIPLIER: f32 = 2.0;
+pub const ELITE_ESCAPE_MULTIPLIER: f32 = 3.2;
+pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 4.2;
 
 // Uncle retention abilities (reduce escape chance)
 pub const MONGOLIAN_RETENTION: f32 = 1.0;  // No bonus (base)
