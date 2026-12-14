@@ -83,7 +83,7 @@ impl UncleBasket {
 #[derive(Component)]
 pub struct SelectedUncleMarker;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum UncleType {
     Mongolian,  // Basic: 2s, 50g, best retention, small basket
     Somali,     // Fast: 1.5s, 150g, good retention, medium basket
@@ -177,7 +177,7 @@ impl UncleType {
 
 /// A fish sitting in an uncle's basket. Built from four rolled parts
 /// (see `assets/data/fish_parts.ron` and `gameplay::fishing::roll_modular_fish`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fish {
     pub name: String,
     /// Part ids joined as `aura:tech_mod:species:tail`. Unique per combination; FishDex key.
@@ -193,7 +193,7 @@ pub struct Fish {
 }
 
 /// The four rolled parts of a fish.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FishParts {
     pub aura: FishPart,
     pub tech_mod: FishPart,
@@ -213,7 +213,7 @@ impl FishParts {
 }
 
 /// One option for one slot of a fish, loaded from data.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FishPart {
     pub id: String,
     /// Shown in the fish's name. Empty means "leave this part out of the name".
@@ -225,7 +225,7 @@ pub struct FishPart {
     pub tag: LoreTag,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LoreTag {
     Standard,
     Caspian,
@@ -271,7 +271,7 @@ pub enum MetabolicPhase {
     Fatigue,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum FishRarity {
     Common,
     Uncommon,
@@ -439,3 +439,21 @@ pub struct CashoutsRemainingText;
 pub struct RemoveFishButton {
     pub fish_index: usize,
 }
+
+// Lore event banner under the board
+#[derive(Component)]
+pub struct LoreBanner;
+#[derive(Component)]
+pub struct LoreIcon;
+#[derive(Component)]
+pub struct LoreTitleText;
+#[derive(Component)]
+pub struct LoreDetailText;
+#[derive(Component)]
+pub struct LoreBarFill;
+/// Weather wash over the board during some lore events.
+#[derive(Component)]
+pub struct LoreTint;
+/// "Saved" / "Loaded" line in the hire panel.
+#[derive(Component)]
+pub struct SaveStatusText;

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use crate::events::{
     CashOutBlockedEvent, CashOutEvent, CashOutScope, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
-    FishDiscoveredEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
+    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, ShrimpPondBuiltEvent, ShrimpSoldEvent,
 };
 
 /// Prints the same console messages the game always has, now driven by events.
@@ -16,7 +16,15 @@ pub fn log_gameplay_events(
     mut shrimp_sales: EventReader<ShrimpSoldEvent>,
     mut chum: EventReader<ChumDeployedEvent>,
     mut chum_blocked: EventReader<ChumBlockedEvent>,
+    mut lore_started: EventReader<LoreEventStarted>,
+    mut lore_ended: EventReader<LoreEventEnded>,
 ) {
+    for ev in lore_started.read() {
+        println!("⚡ {}: {}", ev.event.title(), ev.event.detail());
+    }
+    for ev in lore_ended.read() {
+        println!("🌤️ {} is over", ev.event.title());
+    }
     for ev in ponds.read() {
         println!("🦐 Shrimp pond dug at ({}, {}) for {}g", ev.x, ev.y, ev.cost);
     }

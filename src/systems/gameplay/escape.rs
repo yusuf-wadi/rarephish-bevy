@@ -2,12 +2,13 @@ use bevy::prelude::*;
 use rand::Rng;
 use crate::components::Uncle;
 use crate::events::FishEscapedEvent;
-use crate::resources::WorldSeed;
+use crate::resources::{LoreEventDirector, WorldSeed};
 
 /// Rolls an escape check for every fish in every basket, scaled by frame time.
 pub fn fish_escape_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
+    director: Res<LoreEventDirector>,
     time: Res<Time>,
     mut escaped_events: EventWriter<FishEscapedEvent>,
 ) {
@@ -19,7 +20,7 @@ pub fn fish_escape_system(
 
         for (i, fish) in uncle.basket.fish.iter_mut().enumerate() {
             fish.time_alive += delta;
-            let escape_chance_per_second = fish.calculate_escape_chance();
+            let escape_chance_per_second = fish.calculate_escape_chance() * director.escape_mult();
             let escape_chance_this_frame = escape_chance_per_second * delta;
 
             if rng.gen::<f32>() < escape_chance_this_frame {

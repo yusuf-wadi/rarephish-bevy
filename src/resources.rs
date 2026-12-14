@@ -196,6 +196,15 @@ impl ShrimpMarket {
         }
     }
 
+    /// Sets the price outright (Rotterdam spike and its end), logged in the history.
+    pub fn pin_price(&mut self, price: f32) {
+        self.index_v3_price = price;
+        self.price_history.push_back(price);
+        while self.price_history.len() > SHRIMP_PRICE_HISTORY {
+            self.price_history.pop_front();
+        }
+    }
+
     /// Sells all biomass at the current price. Returns (tons, gold), or None if
     /// there's nothing worth a coin yet.
     pub fn sell_futures(&mut self) -> Option<(f32, u32)> {
@@ -262,5 +271,98 @@ mod tests {
         assert_eq!(market.sell_futures(), Some((10.0, 50)));
         assert_eq!(market.biomass_tons, 0.0);
         assert_eq!(market.sell_futures(), None);
+    }
+}
+
+/// World events from the guide's lore. One runs at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ActiveLoreEvent {
+    None,
+    /// Fish cash-outs pay half.
+    BootMarketCrash,
+    /// Uncles fish 40% slower; fish escape 15% more.
+    ZaraWindMaxingStorm,
+    /// Uncles fish twice as fast, storms or not.
+    GhostArmyCounterattack,
+    /// The Shrimp Index V3 price spikes to 80 g/t.
+    RotterdamCodingShrimp,
+}
+
+impl ActiveLoreEvent {
+    pub const ALL: [ActiveLoreEvent; 4] = [
+        ActiveLoreEvent::BootMarketCrash,
+        ActiveLoreEvent::ZaraWindMaxingStorm,
+        ActiveLoreEvent::GhostArmyCounterattack,
+        ActiveLoreEvent::RotterdamCodingShrimp,
+    ];
+
+    pub fn title(&self) -> &'static str {
+        match self {
+            ActiveLoreEvent::None => "CALM WATERS",
+            ActiveLoreEvent::BootMarketCrash => "BOOT MARKET CRASH",
+            ActiveLoreEvent::ZaraWindMaxingStorm => "ZARA WIND MAXING STORM",
+            ActiveLoreEvent::GhostArmyCounterattack => "GHOST ARMY COUNTERATTACK",
+            ActiveLoreEvent::RotterdamCodingShrimp => "ROTTERDAM CODING SHRIMP",
+        }
+    }
+
+    pub fn detail(&self) -> &'static str {
+        match self {
+            ActiveLoreEvent::None => "The Caspian is quiet. Something is always brewing.",
+            ActiveLoreEvent::BootMarketCrash => "Everyone sold their boots at once. Fish cash-outs pay 50%.",
+            ActiveLoreEvent::ZaraWindMaxingStorm => "Gale-force winds. Uncles fish 40% slower, fish slip away 15% more.",
+            ActiveLoreEvent::GhostArmyCounterattack => "Spectral reinforcements hold the shore. Uncles fish 2x faster.",
+            ActiveLoreEvent::RotterdamCodingShrimp => "Shrimp learned to code. Index V3 pinned at 80 g/t, sell now!",
+        }
+    }
+}
+
+/// Rolls lore events: a calm cooldown, then one event for LORE_EVENT_SECONDS.
+#[derive(Resource)]
+pub struct LoreEventDirector {
+    pub current_event: ActiveLoreEvent,
+    pub event_timer: Timer,
+    pub next_event_cooldown: Timer,
+}
+
+impl Default for LoreEventDirector {
+    fn default() -> Self {
+        Self {
+            current_event: ActiveLoreEvent::None,
+            event_timer: Timer::from_seconds(LORE_EVENT_SECONDS, TimerMode::Once),
+            next_event_cooldown: Timer::from_seconds(LORE_FIRST_EVENT_SECONDS, TimerMode::Once),
+        }
+    }
+}
+
+impl LoreEventDirector {
+    pub fn is(&self, event: ActiveLoreEvent) -> bool {
+        self.current_event == event
+    }
+
+    /// Scales how fast uncle fishing timers tick. The Ghost Army overrides storms.
+    pub fn catch_speed_mult(&self) -> f32 {
+        match self.current_event {
+            ActiveLoreEvent::ZaraWindMaxingStorm => STORM_CATCH_SPEED_MULT,
+            ActiveLoreEvent::GhostArmyCounterattack => GHOST_ARMY_CATCH_SPEED_MULT,
+            _ => 1.0,
+        }
+    }
+
+    pub fn escape_mult(&self) -> f32 {
+        if self.is(ActiveLoreEvent::ZaraWindMaxingStorm) { STORM_ESCAPE_MULT } else { 1.0 }
+    }
+
+    pub fn cash_out_mult(&self) -> f32 {
+        if self.is(ActiveLoreEvent::BootMarketCrash) { BOOT_CRASH_VALUE_MULT } else { 1.0 }
+    }
+
+    /// Seconds left in the running event, or until the next one.
+    pub fn seconds_left(&self) -> f32 {
+        if self.current_event == ActiveLoreEvent::None {
+            self.next_event_cooldown.remaining_secs()
+        } else {
+            self.event_timer.remaining_secs()
+        }
     }
 }

@@ -3,3 +3,4 @@ pub mod tilemap;
 pub mod gameplay;
 pub mod ui;
 pub mod day_night;
+pub mod save;

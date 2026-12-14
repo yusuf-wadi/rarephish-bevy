@@ -5,10 +5,12 @@
 //! - `fishdex`: records catches and first-time discoveries
 //! - `escape`: per-frame escape rolls for basket fish
 //! - `shrimp`: pond harvests, Shrimp Index V3 price, futures and chum
+//! - `events_director`: lore events (Boot Crash, Wind Maxing, Ghost Army, Rotterdam Shrimp)
 //! - `economy`: cash-outs, cooldown, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
 pub mod economy;
+pub mod events_director;
 pub mod escape;
 pub mod fishdex;
 pub mod fishing;
@@ -17,6 +19,7 @@ pub mod placement;
 pub mod shrimp;
 
 pub use economy::*;
+pub use events_director::*;
 pub use escape::*;
 pub use fishdex::*;
 pub use fishing::*;
