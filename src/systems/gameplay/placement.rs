@@ -254,8 +254,9 @@ pub(crate) fn try_dig_pond(
     Ok(())
 }
 
-/// Builds a 5G Horse stable (with its horse), or a Skebob drone pad (with its
-/// drone), on steppe tile (x, y).
+/// Builds a steppe site on (x, y): a 5G Horse stable or Skebob drone pad (with
+/// its courier), Kerimov's HQ, or a Khyrsos rail-launcher. `allowed` is false
+/// when the stage isn't reached yet (or Kerimov is already hired).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_build_stable(
     commands: &mut Commands,
@@ -267,8 +268,13 @@ pub(crate) fn try_build_stable(
     occupied: bool,
     x: usize,
     y: usize,
-    kind: super::couriers::CourierKind,
+    site: super::couriers::Site,
+    allowed: bool,
 ) -> Result<(), BuildRefused> {
+    use super::couriers::{CourierKind, Site};
+    if !allowed {
+        return Err(BuildRefused::Locked);
+    }
     if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
         return Err(BuildRefused::WrongTerrain);
     }
@@ -278,15 +284,20 @@ pub(crate) fn try_build_stable(
     if occupied {
         return Err(BuildRefused::Occupied);
     }
-    let cost = match kind {
-        super::couriers::CourierKind::Horse => HORSE_STABLE_COST,
-        super::couriers::CourierKind::Drone => DRONE_PAD_COST,
-    };
+    let cost = site.cost();
     if game_state.gold < cost {
         return Err(BuildRefused::TooPoor);
     }
     game_state.gold -= cost;
-    super::couriers::spawn_stable(commands, world_art, ui, x, y, kind);
+    match site {
+        Site::Stable => {
+            super::couriers::spawn_stable(commands, world_art, ui, x, y, CourierKind::Horse);
+        }
+        Site::DronePad => {
+            super::couriers::spawn_stable(commands, world_art, ui, x, y, CourierKind::Drone);
+        }
+        Site::KerimovHq | Site::Launcher => super::azertech::spawn_site(commands, world_art, x, y, site),
+    }
     Ok(())
 }
 
@@ -336,11 +347,12 @@ pub fn handle_board_click(
         EventWriter<TurbineHitEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
-    (market_q, lease, stables_q, roads): (
+    (market_q, lease, stables_q, roads, progress): (
         Query<&MarketTile>,
         Res<LandLease>,
         Query<&super::couriers::Stable>,
         Res<crate::resources::Roads>,
+        Res<crate::resources::Progress>,
     ),
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) || pointer.over_ui || menu.tile.is_some() {
@@ -397,11 +409,17 @@ pub fn handle_board_click(
             let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
             try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y)
         }
-        BuildSelection::Stable => {
-            try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, super::couriers::CourierKind::Horse)
-        }
-        BuildSelection::DronePad => {
-            try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, super::couriers::CourierKind::Drone)
+        BuildSelection::Stable | BuildSelection::DronePad | BuildSelection::KerimovHq | BuildSelection::Launcher => {
+            use super::couriers::Site;
+            let site = match selected_build.0 {
+                BuildSelection::Stable => Site::Stable,
+                BuildSelection::DronePad => Site::DronePad,
+                BuildSelection::KerimovHq => Site::KerimovHq,
+                _ => Site::Launcher,
+            };
+            let hired = stables_q.iter().any(|s| s.site == Site::KerimovHq);
+            let allowed = super::azertech::site_allowed(site, &progress, hired);
+            try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed)
         }
         // Roads are painted by `paint_roads` while the button is held.
         BuildSelection::Road => Ok(()),

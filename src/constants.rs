@@ -226,3 +226,37 @@ pub const DRONE_PAD_COST: u32 = 1200;
 pub const DRONE_SPEED_TILES: f32 = 7.0;
 /// Drones fly at this fraction of their speed in a Zara storm.
 pub const DRONE_STORM_MULT: f32 = 0.5;
+
+// --- Sprint 6: Azerbaijan Tech and Agartha Ascension ---
+
+/// Lifetime gold that opens each lore stage (Coastal Hustle is stage 0).
+pub const STAGE_THRESHOLDS: [u64; 5] = [0, 1_500, 8_000, 30_000, AGARTHA_LIFETIME_GOLD];
+/// Agartha opens at 1B Manats of lifetime sales; one gold trades at this many Manats.
+pub const MANATS_PER_GOLD: u64 = 1_000;
+pub const AGARTHA_MANATS: u64 = 1_000_000_000;
+pub const AGARTHA_LIFETIME_GOLD: u64 = AGARTHA_MANATS / MANATS_PER_GOLD;
+/// Stage the Azerbaijan Tech buildings need.
+pub const AZERTECH_STAGE: usize = 3;
+/// Selim Kerimov's HQ: one per world. Uncles in his aura fish faster and hold tighter.
+pub const KERIMOV_COST: u32 = 6_000;
+pub const KERIMOV_RADIUS_TILES: f32 = 5.0;
+pub const KERIMOV_SPEED_MULT: f32 = 1.5;
+pub const KERIMOV_ESCAPE_MULT: f32 = 0.7;
+/// Khyrsos Mach 2.6 rail-launcher: instant sale for hauls sent in range.
+pub const KHYRSOS_COST: u32 = 9_000;
+pub const KHYRSOS_RANGE_TILES: f32 = 6.0;
+pub const KHYRSOS_COOLDOWN: f32 = 6.0;
+pub const KHYRSOS_FRESHNESS_BONUS: f32 = 1.25;
+pub const KHYRSOS_VAPORIZE_CHANCE: f32 = 0.15;
+/// A fish this fidgety (part escape multiplier) is too fragile for Mach 2.6.
+pub const FRAGILE_ESCAPE_MULT: f32 = 1.15;
+/// Skebob Escape Interceptor: a drone pad upgrade that snatches escaping fish back.
+pub const INTERCEPTOR_COST: u32 = 2_500;
+pub const INTERCEPTOR_RANGE_TILES: f32 = 6.0;
+pub const INTERCEPTOR_COOLDOWN: f32 = 5.0;
+/// Each God-Frequency CRT Relic: +10% on every sale and extra part luck
+/// (which favours Hollow-Earth parts, the rarest).
+pub const RELIC_SALE_BONUS: f32 = 0.10;
+pub const RELIC_LUCK: f32 = 0.25;
+/// Seconds to press P again to confirm the ascension.
+pub const ASCEND_CONFIRM_SECONDS: f32 = 3.0;

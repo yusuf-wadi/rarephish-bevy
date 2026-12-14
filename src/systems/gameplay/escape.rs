@@ -16,7 +16,7 @@ pub fn fish_escape_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
     director: Res<LoreEventDirector>,
-    wind: Res<WindField>,
+    (wind, aura): (Res<WindField>, Res<crate::resources::KerimovAura>),
     time: Res<Time>,
     mut escaped_events: EventWriter<FishEscapedEvent>,
 ) {
@@ -25,7 +25,7 @@ pub fn fish_escape_system(
     for (entity, mut uncle) in uncles_q.iter_mut() {
         let tight = uncle.sprinting;
         let calm = uncle.basket.anchor_calm();
-        let gale = if wind.gusts(uncle.pos) { TURBINE_ESCAPE_MULT } else { 1.0 };
+        let gale = if wind.gusts(uncle.pos) { TURBINE_ESCAPE_MULT } else { 1.0 } * aura.calm(uncle.pos);
         let age_rate = if uncle.crt { CRT_AGE_RATE } else { 1.0 };
         for fish in roll_escapes(&mut uncle.basket.fish, rng, director.escape_mult() * calm * gale, tight, age_rate, delta) {
             escaped_events.send(FishEscapedEvent { uncle: entity, fish });

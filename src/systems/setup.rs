@@ -239,7 +239,7 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
         })
         .with_children(|title| {
             title.spawn(text("RAREPHISH", &ui.display, 32.0, GOLD));
-            title.spawn(text("AZERBAIJAN TECHNOLOGY · RARE FISH FARM", &ui.body, 10.0, TEXT_MUTED));
+            title.spawn((text("STAGE 1/5 · COASTAL HUSTLE", &ui.body, 10.0, TEXT_MUTED), crate::systems::gameplay::StageText));
         });
 
         bar.spawn(spacer());
@@ -310,7 +310,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         spawn_shrimp_market(side, ui);
 
         side.spawn(text(
-            "Hover to inspect · right-click for options.\nDrag uncles to market · right-click sprints.\nWheel zoom · arrows pan · L lease land.\n6 roads · 7 stable · 8 drone pad · G ghosts.",
+            "Hover to inspect · right-click for options.\nDrag uncles to market · right-click sprints.\nWheel zoom · arrows pan · L lease land.\nKeys 6-0 build · G ghosts · P ascend.",
             &ui.body,
             10.0,
             TEXT_MUTED,

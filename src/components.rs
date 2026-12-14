@@ -794,6 +794,12 @@ pub enum TileAction {
     CycleAuto(Entity),
     /// Build a Skebob drone pad here.
     BuildDronePad,
+    /// Hire Selim Kerimov: his HQ goes here.
+    BuildKerimov,
+    /// Build a Khyrsos Mach 2.6 rail-launcher here.
+    BuildLauncher,
+    /// Fit the drone pad here with a Skebob Escape Interceptor.
+    Interceptor,
 }
 
 #[derive(Component)]

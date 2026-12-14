@@ -64,6 +64,7 @@ pub fn update_basket_value_display(
     game_state: Res<GameState>,
     director: Res<LoreEventDirector>,
     demand: Res<crate::resources::MarketDemand>,
+    progress: Res<crate::resources::Progress>,
 ) {
     let Ok(mut text) = value_text_q.get_single_mut() else { return };
     let crash = director.cash_out_mult() * demand.value();
@@ -71,7 +72,7 @@ pub fn update_basket_value_display(
         Ok(uncle) => {
             let total = uncle.basket.total_value();
             let (haul, _) = crate::components::haul_multiplier(&uncle.basket.fish);
-            let with_mult = crate::systems::gameplay::sale_value(total, haul, game_state.multiplier, crash);
+            let with_mult = crate::systems::gameplay::sale_value(total, haul, game_state.multiplier * progress.relic_mult(), crash);
             format!("{total}g x{haul:.2} haul x{:.1} x{crash:.2} demand = {with_mult}g", game_state.multiplier)
         }
         Err(_) => "—".to_string(),
@@ -310,6 +311,12 @@ pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<S
     }
     if keyboard.just_pressed(KeyCode::Digit8) {
         selected.0 = BuildSelection::DronePad;
+    }
+    if keyboard.just_pressed(KeyCode::Digit9) {
+        selected.0 = BuildSelection::KerimovHq;
+    }
+    if keyboard.just_pressed(KeyCode::Digit0) {
+        selected.0 = BuildSelection::Launcher;
     }
 }
 

@@ -257,7 +257,7 @@ pub fn uncle_trip_system(
     mut game_state: ResMut<GameState>,
     time: Res<Time>,
     mut cash_outs: EventWriter<CashOutEvent>,
-    (demand, wind): (Res<crate::resources::MarketDemand>, Res<crate::resources::WindField>),
+    (demand, wind, progress): (Res<crate::resources::MarketDemand>, Res<crate::resources::WindField>, Res<crate::resources::Progress>),
 ) {
     let market = market_q.get_single().ok().copied();
     for mut uncle in uncles_q.iter_mut() {
@@ -302,7 +302,7 @@ pub fn uncle_trip_system(
                 let fish_count = uncle.basket.fish.len() as u32;
                 uncle.basket.cash_out();
                 if fish_count > 0 {
-                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult() * demand.value());
+                    let gold = sale_value(base, haul, game_state.multiplier * progress.relic_mult(), director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
                     game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);

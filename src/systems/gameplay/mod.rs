@@ -13,9 +13,11 @@
 //! - `couriers`: 5G Horse stables and couriers, Steppe Roads
 //! - `zara`: Zara Wind Maxing turbines that rise in the storm
 //! - `ghost_army`: market demand, the Bulgarian Ghost Army (G), Auto-Dispatch
+//! - `azertech`: lore stages, Selim Kerimov, Khyrsos launchers, interceptors, Agartha
 //! - `economy`: sending uncles to market, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
+pub mod azertech;
 pub mod couriers;
 pub mod economy;
 pub mod events_director;
@@ -32,6 +34,7 @@ pub mod raiders;
 pub mod shrimp;
 pub mod zara;
 
+pub use azertech::*;
 pub use couriers::*;
 pub use economy::*;
 pub use events_director::*;
