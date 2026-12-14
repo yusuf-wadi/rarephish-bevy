@@ -61,6 +61,9 @@ fn main() {
         .init_resource::<FishDex>()
         .init_resource::<TileGrid>()
         .init_resource::<art::fish::FishSprites>()
+        .init_resource::<Pointer>()
+        .init_resource::<UncleDrag>()
+        .init_resource::<TileMenu>()
         .configure_sets(
             Update,
             (
@@ -74,8 +77,16 @@ fn main() {
         // Startup systems
         .add_systems(Startup, (setup::setup_camera, (art::load_ui_assets, setup::setup_ui).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
+        .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
+        // Pointer state is read by every input system, after UI focus is known.
+        .add_systems(PreUpdate, gameplay::update_pointer.after(bevy::ui::UiSystem::Focus))
         .add_systems(Update, (
-            gameplay::handle_board_click,  // hire, dig ponds, select uncles
+            (
+                gameplay::handle_board_click,  // hire, dig ponds, select uncles, start drags
+                gameplay::drag_dispatch_system, // drop on the market, sweep to wake
+                tile_menu::tile_menu_buttons,
+                tile_menu::tile_menu_input,     // right-click menu
+            ).chain(),
             tilemap::regenerate_world_if_empty,
             gameplay::sync_market_stall,
             gameplay::remove_fish_from_basket,
@@ -88,6 +99,7 @@ fn main() {
         ).in_set(GameSet::Input))
         .add_systems(Update, (
             day_night::day_night_cycle_system,
+            gameplay::uncle_mood_system,
             gameplay::uncle_fishing_system,
             gameplay::fish_escape_system,
             gameplay::uncle_trip_system,
@@ -103,6 +115,7 @@ fn main() {
                 gameplay::cash_out_all_uncles,
                 gameplay::update_fishdex_system,
                 gameplay::handle_raider_bonks,
+                tile_menu::apply_tile_actions,
             ),
             gameplay::log_gameplay_events,
         ).chain().in_set(GameSet::EventsAndResolution))
@@ -127,6 +140,11 @@ fn main() {
             gameplay::update_uncle_badges,
             gameplay::update_selection_bracket,
             gameplay::uncle_trip_visuals,
+        ).in_set(GameSet::UiSync))
+        .add_systems(Update, (
+            gameplay::update_hover_tooltip,
+            gameplay::update_mood_markers,
+            tile_menu::rebuild_tile_menu,
         ).in_set(GameSet::UiSync))
         .run();
 }

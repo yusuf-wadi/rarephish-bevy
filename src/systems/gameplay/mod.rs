@@ -8,6 +8,8 @@
 //! - `events_director`: lore events (Boot Crash, Wind Maxing, Ghost Army, Rotterdam Shrimp)
 //! - `raiders`: Wind Maxer raids from Dimension Z, bonked by clicking
 //! - `market`: the Rare Fish Market stall, pathfinding and the walk to sell
+//! - `mood`: dozing at night, burnout, and the Hustle Surge a click buys
+//! - `pointer`: cursor tracking, hover tooltips, drag-to-market
 //! - `economy`: sending uncles to market, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
@@ -17,8 +19,10 @@ pub mod escape;
 pub mod fishdex;
 pub mod fishing;
 pub mod market;
+pub mod mood;
 pub mod notifications;
 pub mod placement;
+pub mod pointer;
 pub mod raiders;
 pub mod shrimp;
 
@@ -28,7 +32,9 @@ pub use escape::*;
 pub use fishdex::*;
 pub use fishing::*;
 pub use market::*;
+pub use mood::*;
 pub use notifications::*;
 pub use placement::*;
+pub use pointer::*;
 pub use raiders::*;
 pub use shrimp::*;

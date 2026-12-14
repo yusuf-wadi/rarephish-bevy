@@ -37,6 +37,45 @@ pub struct Uncle {
     pub pos: Vec2,
     /// Which way they face while fishing (to restore after a trip).
     pub faces_left: bool,
+    /// Awake, dozing, burnt out or hustling.
+    pub mood: UncleMood,
+}
+
+/// How an uncle feels. Dozing and burnt-out uncles don't fish; a click wakes a
+/// dozer into a Hustle Surge.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum UncleMood {
+    #[default]
+    Awake,
+    /// Nodded off at night. Click (or drag over) to wake them into a Hustle Surge.
+    Dozing,
+    /// Too tired to fish for this many more seconds. Can't be woken.
+    Burnout(f32),
+    /// Fishing and walking twice as fast for this many more seconds.
+    Hustle(f32),
+}
+
+impl UncleMood {
+    pub fn is_asleep(&self) -> bool {
+        matches!(self, UncleMood::Dozing | UncleMood::Burnout(_))
+    }
+
+    /// Fishing and walking speed scale.
+    pub fn speed_mult(&self) -> f32 {
+        match self {
+            UncleMood::Hustle(_) => crate::constants::HUSTLE_SPEED_MULT,
+            _ => 1.0,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            UncleMood::Awake => "AWAKE".into(),
+            UncleMood::Dozing => "DOZING · CLICK TO WAKE".into(),
+            UncleMood::Burnout(s) => format!("BURNT OUT · {:.0}s", s.ceil()),
+            UncleMood::Hustle(s) => format!("HUSTLE SURGE 2x · {:.0}s", s.ceil()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -517,3 +556,35 @@ pub struct FloatText(pub Timer);
 /// Warning line over the board while raiders are out.
 #[derive(Component)]
 pub struct RaidAlertText;
+
+/// A UI panel the board shouldn't see clicks through.
+#[derive(Component)]
+pub struct BlocksPointer;
+
+/// The floating tooltip that follows the cursor over the board.
+#[derive(Component)]
+pub struct HoverTooltip;
+#[derive(Component)]
+pub struct HoverTooltipText;
+
+/// "Zz" or a spark over an uncle, showing their mood.
+#[derive(Component)]
+pub struct MoodMarker;
+
+/// The right-click tile menu.
+#[derive(Component)]
+pub struct TileMenuRoot;
+
+/// What a tile-menu entry does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TileAction {
+    SendToMarket(Entity),
+    LetGoCheapest(Entity),
+    Wake(Entity),
+    Select(Entity),
+    Hire(UncleType),
+    DigPond,
+}
+
+#[derive(Component)]
+pub struct TileMenuButton(pub TileAction);

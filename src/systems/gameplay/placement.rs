@@ -1,13 +1,13 @@
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use crate::components::{
-    Fish, MarketTile, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge,
-    UncleBasket, UncleTrip, UncleType,
+    Fish, MarketTile, MoodMarker, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, TileType, Uncle,
+    UncleBadge, UncleBasket, UncleMood, UncleTrip, UncleType,
 };
+use crate::systems::tilemap::tile_world_pos;
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
-use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent};
-use crate::resources::{BuildSelection, GameState, SelectedBuild};
+use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent, UncleWokenEvent};
+use crate::resources::{BuildSelection, GameState, Pointer, SelectedBuild, TileGrid, TileMenu, UncleDrag};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
 const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
@@ -51,6 +51,7 @@ pub(crate) fn spawn_uncle(
         path: Vec::new(),
         pos: tile_pos,
         faces_left: fishing::faces_left(facing),
+        mood: Default::default(),
     };
     uncle.basket.fish = basket;
     let badge_text = format!("{}/{}", uncle.basket.fish.len(), uncle.basket.capacity);
@@ -80,6 +81,18 @@ pub(crate) fn spawn_uncle(
                 },
                 ..default()
             }, RodOverlay));
+            // "Zz" while dozing, a spark while hustling.
+            parent.spawn((
+                Text2dBundle {
+                    text: Text::from_section(
+                        "",
+                        TextStyle { font: ui.display.clone(), font_size: 18.0, color: palette::TEXT_MAIN },
+                    ),
+                    transform: Transform::from_xyz(UNCLE_DRAW_SIZE.x / 2.0 - 4.0, UNCLE_DRAW_SIZE.y / 2.0 - 10.0, 3.1),
+                    ..default()
+                },
+                MoodMarker,
+            ));
             // Basket badge over the hat.
             parent
                 .spawn(SpriteBundle {
@@ -135,41 +148,129 @@ pub(crate) fn spawn_shrimp_pond(
     ));
 }
 
-fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
+pub(crate) fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
     point.x >= center.x - half_size
         && point.x <= center.x + half_size
         && point.y >= center.y - half_size
         && point.y <= center.y + half_size
 }
 
-/// Left click: bonk a raider, select the uncle on that tile, hire the chosen uncle onto an
-/// empty coast tile, or dig a shrimp pond on an empty steppe tile.
+/// The uncle under a world point: someone walking past it first, then whoever
+/// fishes from that tile.
+pub(crate) fn uncle_at(uncles: &[(Entity, &Uncle)], world: Vec2, tile: UVec2) -> Option<Entity> {
+    uncles
+        .iter()
+        .find(|(_, u)| u.trip != UncleTrip::Fishing && point_in_square(world, u.pos, TILE_SIZE / 2.0))
+        .or_else(|| uncles.iter().find(|(_, u)| u.trip == UncleTrip::Fishing && u.x as u32 == tile.x && u.y as u32 == tile.y))
+        .map(|(e, _)| *e)
+}
+
+/// Why a hire or a dig didn't happen.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BuildRefused {
+    WrongTerrain,
+    Occupied,
+    TooPoor,
+}
+
+/// Hires `uncle_type` onto coast tile (x, y), paying for them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_hire(
+    commands: &mut Commands,
+    ui: &UiAssets,
+    world_art: &WorldArt,
+    game_state: &mut GameState,
+    grid: &TileGrid,
+    occupied: bool,
+    uncle_type: UncleType,
+    x: usize,
+    y: usize,
+) -> Result<(), BuildRefused> {
+    if grid.at(x as i32, y as i32) != Some(TileType::CoastalLand) {
+        return Err(BuildRefused::WrongTerrain);
+    }
+    if occupied {
+        return Err(BuildRefused::Occupied);
+    }
+    let cost = uncle_type.cost();
+    if game_state.gold < cost {
+        return Err(BuildRefused::TooPoor);
+    }
+    let facing = choose_facing(x, y, |x, y| grid.at(x, y) == Some(TileType::Water));
+    game_state.gold -= cost;
+    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new());
+    Ok(())
+}
+
+/// Digs a shrimp pond on steppe tile (x, y), paying for it.
+pub(crate) fn try_dig_pond(
+    commands: &mut Commands,
+    world_art: &WorldArt,
+    game_state: &mut GameState,
+    grid: &TileGrid,
+    occupied: bool,
+    x: usize,
+    y: usize,
+    pond_built: &mut EventWriter<ShrimpPondBuiltEvent>,
+) -> Result<(), BuildRefused> {
+    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
+        return Err(BuildRefused::WrongTerrain);
+    }
+    if occupied {
+        return Err(BuildRefused::Occupied);
+    }
+    if game_state.gold < SHRIMP_POND_COST {
+        return Err(BuildRefused::TooPoor);
+    }
+    game_state.gold -= SHRIMP_POND_COST;
+    spawn_shrimp_pond(commands, world_art, tile_world_pos(x, y), x, y, SHRIMP_POND_UNITS);
+    pond_built.send(ShrimpPondBuiltEvent { x, y, cost: SHRIMP_POND_COST });
+    Ok(())
+}
+
+/// True if an uncle fishes from, a pond sits on, or the market stands on (x, y).
+pub(crate) fn tile_taken(
+    uncles: impl Iterator<Item = (usize, usize)>,
+    ponds: &Query<&ShrimpPond>,
+    market: &Query<&MarketTile>,
+    x: usize,
+    y: usize,
+) -> bool {
+    uncles.into_iter().any(|p| p == (x, y))
+        || ponds.iter().any(|p| p.x == x && p.y == y)
+        || market.iter().any(|m| m.x == x && m.y == y)
+}
+
+/// Left press on the board: bonk a raider; press an uncle to select them (waking
+/// them if they doze) and start a drag toward the market; or hire / dig on an
+/// empty tile with the build chosen in the hire panel.
+#[allow(clippy::too_many_arguments)]
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    camera_q: Query<(&Camera, &GlobalTransform)>,
-    tiles_q: Query<(&Tile, &Transform)>,
-    uncles_q: Query<(Entity, &Uncle)>,
+    pointer: Res<Pointer>,
+    menu: Res<TileMenu>,
+    mut uncles_q: Query<(Entity, &mut Uncle)>,
     ponds_q: Query<&ShrimpPond>,
     mut commands: Commands,
     ui: Res<UiAssets>,
     world_art: Res<WorldArt>,
+    grid: Res<TileGrid>,
     mut game_state: ResMut<GameState>,
     selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
-    mut pond_built: EventWriter<ShrimpPondBuiltEvent>,
     raiders_q: Query<(Entity, &Transform), With<Raider>>,
-    mut bonked: EventWriter<RaiderBonkedEvent>,
+    (mut pond_built, mut bonked, mut woken): (
+        EventWriter<ShrimpPondBuiltEvent>,
+        EventWriter<RaiderBonkedEvent>,
+        EventWriter<UncleWokenEvent>,
+    ),
+    mut drag: ResMut<UncleDrag>,
     market_q: Query<&MarketTile>,
 ) {
-    if !mouse_button.just_pressed(MouseButton::Left) {
+    if !mouse_button.just_pressed(MouseButton::Left) || pointer.over_ui || menu.tile.is_some() {
         return;
     }
-
-    let window = windows.single();
-    let (camera, camera_transform) = camera_q.single();
-    let Some(cursor_position) = window.cursor_position() else { return };
-    let Some(world_pos) = camera.viewport_to_world_2d(camera_transform, cursor_position) else { return };
+    let (Some(world_pos), Some(tile)) = (pointer.world, pointer.tile) else { return };
 
     // Raiders float above everything: a click on one is a bonk, nothing else.
     if let Some((raider, _)) = raiders_q
@@ -183,81 +284,42 @@ pub fn handle_board_click(
         return;
     }
 
-    let Some((tile, tile_transform)) = tiles_q
-        .iter()
-        .find(|(_, t)| point_in_square(world_pos, t.translation.truncate(), TILE_SIZE / 2.0))
-    else {
-        return;
-    };
-
-    // An uncle here, or walking past right here: select them.
-    let walker_here = uncles_q
-        .iter()
-        .find(|(_, u)| u.trip != UncleTrip::Fishing && point_in_square(world_pos, u.pos, TILE_SIZE / 2.0));
-    if let Some((uncle_entity, _)) = walker_here.or_else(|| uncles_q.iter().find(|(_, u)| u.x == tile.x && u.y == tile.y)) {
+    if let Some(uncle_entity) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world_pos, tile) {
         for entity in selected_marker_q.iter() {
             commands.entity(entity).remove::<SelectedUncleMarker>();
         }
         commands.entity(uncle_entity).insert(SelectedUncleMarker);
-        return;
-    }
-
-    // Nothing gets built on the market stall.
-    if market_q.iter().any(|m| m.x == tile.x && m.y == tile.y) {
-        return;
-    }
-
-    let uncle_type = match selected_build.0 {
-        BuildSelection::Uncle(uncle_type) => uncle_type,
-        BuildSelection::ShrimpPond => {
-            // Ponds go on steppe, away from the water.
-            let taken = ponds_q.iter().any(|p| p.x == tile.x && p.y == tile.y);
-            if tile.tile_type != TileType::InlandLand || taken || game_state.gold < SHRIMP_POND_COST {
-                return;
+        if let Ok((_, mut uncle)) = uncles_q.get_mut(uncle_entity) {
+            if wake_uncle(&mut uncle) {
+                woken.send(UncleWokenEvent { uncle: uncle_entity });
             }
-            game_state.gold -= SHRIMP_POND_COST;
-            spawn_shrimp_pond(
-                &mut commands,
-                &world_art,
-                tile_transform.translation.truncate(),
-                tile.x,
-                tile.y,
-                SHRIMP_POND_UNITS,
-            );
-            pond_built.send(ShrimpPondBuiltEvent { x: tile.x, y: tile.y, cost: SHRIMP_POND_COST });
-            return;
+        }
+        drag.uncle = Some(uncle_entity);
+        drag.start = world_pos;
+        return;
+    }
+
+    let (x, y) = (tile.x as usize, tile.y as usize);
+    let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
+    // Wrong terrain or not enough gold: the click just does nothing.
+    let _ = match selected_build.0 {
+        BuildSelection::ShrimpPond => {
+            try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, taken, x, y, &mut pond_built)
+        }
+        BuildSelection::Uncle(uncle_type) => {
+            try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, taken, uncle_type, x, y)
         }
     };
+}
 
-    // Uncles can only fish from land that touches water.
-    if tile.tile_type != TileType::CoastalLand {
-        return;
+/// Wakes a dozing uncle into a Hustle Surge. False if they weren't dozing.
+pub fn wake_uncle(uncle: &mut Uncle) -> bool {
+    if uncle.mood == UncleMood::Dozing {
+        uncle.mood = UncleMood::Hustle(HUSTLE_SECONDS);
+        true
+    } else {
+        false
     }
-
-    let cost = uncle_type.cost();
-    if game_state.gold < cost {
-        return;
-    }
-
-    let is_water = |x: i32, y: i32| {
-        tiles_q.iter().any(|(t, _)| {
-            t.x as i32 == x && t.y as i32 == y && t.tile_type == TileType::Water
-        })
-    };
-    let facing = choose_facing(tile.x, tile.y, is_water);
-
-    game_state.gold -= cost;
-    spawn_uncle(
-        &mut commands,
-        &ui,
-        &world_art,
-        uncle_type,
-        tile_transform.translation.truncate(),
-        tile.x,
-        tile.y,
-        facing,
-        Vec::new(),
-    );
 }
 
 /// Keeps each uncle's "n/cap" badge current; ember when the basket is full.
