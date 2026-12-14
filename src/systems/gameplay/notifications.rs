@@ -52,7 +52,7 @@ pub fn log_gameplay_events(
     }
 
     for ev in discarded.read() {
-        println!("🗑️ Removed {} ({}g) to make space", ev.fish.name, ev.fish.value);
+        println!("🐟 Let go of {} ({}g)", ev.fish.name, ev.fish.value);
     }
 
     for ev in cash_outs.read() {

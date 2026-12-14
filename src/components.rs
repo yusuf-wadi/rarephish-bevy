@@ -412,11 +412,15 @@ pub struct TimeOfDayText;
 #[derive(Component)]
 pub struct CashOutStatusText;
 
-// Fish removal button (stores index of fish to remove)
+/// "LET GO" button on a basket card: releases the fish at this index.
 #[derive(Component)]
 pub struct RemoveFishButton {
     pub fish_index: usize,
 }
+
+/// The red fill of a basket card's escape-risk bar.
+#[derive(Component)]
+pub struct RiskBarFill(pub usize);
 
 // Lore event banner under the board
 #[derive(Component)]

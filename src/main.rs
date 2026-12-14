@@ -80,6 +80,7 @@ fn main() {
             ui::handle_uncle_selection,
             ui::uncle_hotkeys,
             ui::handle_new_world,
+            ui::handle_let_go_buttons,
             gameplay::shrimp_market_input,
             (save::save_load_hotkeys, save::apply_pending_load).chain(),
         ).in_set(GameSet::Input))
@@ -106,6 +107,8 @@ fn main() {
         .add_systems(Update, (
             ui::update_ui_system,
             ui::update_basket_display,
+            ui::update_risk_bars,
+            ui::let_go_button_visual,
             ui::update_basket_value_display,
             ui::cash_out_button_visual,
             ui::uncle_button_visual,
