@@ -158,7 +158,7 @@ pub fn uncle_trip_system(
         if uncle.trip == UncleTrip::Fishing {
             continue;
         }
-        let speed = uncle.uncle_type.walk_speed() * TILE_SIZE;
+        let speed = uncle.uncle_type.walk_speed() * uncle.mood.speed_mult() * TILE_SIZE;
         let mut budget = time.delta_seconds();
         while budget > 0.0 {
             let Some(&next) = uncle.path.first() else { break };

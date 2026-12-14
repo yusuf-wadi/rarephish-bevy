@@ -123,3 +123,12 @@ pub const JAPANESE_COST: u32 = 300;
 // World generation
 pub const WATER_THRESHOLD: f32 = 0.3;
 pub const CENTER_WATER_RADIUS: f32 = 3.0;
+
+// === Uncle moods (Sprint 1) ===
+/// At night each fishing uncle nods off with this chance per second.
+pub const DOZE_CHANCE_PER_SECOND: f32 = 1.0 / 45.0;
+/// Waking a dozing uncle gives a Hustle Surge: 2x fishing and walking.
+pub const HUSTLE_SECONDS: f32 = 10.0;
+pub const HUSTLE_SPEED_MULT: f32 = 2.0;
+/// Pointer travel (px) before a left press on an uncle counts as a drag.
+pub const DRAG_THRESHOLD_PX: f32 = 12.0;

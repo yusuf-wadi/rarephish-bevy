@@ -1,0 +1,234 @@
+//! Mouse input on the board: where the pointer is, hover tooltips, and
+//! dragging an uncle onto the market to send their haul.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use crate::art::{palette, UiAssets};
+use crate::components::{
+    BlocksPointer, HoverTooltip, HoverTooltipText, MarketTile, ShrimpPond, TileType, Uncle, UncleTrip,
+};
+use crate::constants::*;
+use crate::events::{HaulDispatchedEvent, UncleWokenEvent};
+use crate::resources::{LoreEventDirector, Pointer, TileGrid, UncleDrag};
+use crate::systems::tilemap::{tile_world_pos, world_to_tile};
+use super::market::send_to_market;
+use super::placement::{point_in_square, uncle_at, wake_uncle};
+
+/// Runs before Update: cursor in screen and world space, the tile under it, and
+/// whether a UI panel is in the way.
+pub fn update_pointer(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    camera_q: Query<(&Camera, &GlobalTransform)>,
+    blockers: Query<(&Node, &GlobalTransform, &ViewVisibility), With<BlocksPointer>>,
+    grid: Res<TileGrid>,
+    mut pointer: ResMut<Pointer>,
+) {
+    let (Ok(window), Ok((camera, cam_tf))) = (windows.get_single(), camera_q.get_single()) else { return };
+    let screen = window.cursor_position();
+    let world = screen.and_then(|s| camera.viewport_to_world_2d(cam_tf, s));
+    let tile = world.and_then(|w| world_to_tile(w, &grid));
+    let over_ui = screen.is_some_and(|s| {
+        blockers
+            .iter()
+            .any(|(node, gt, vis)| vis.get() && node.logical_rect(gt).contains(s))
+    });
+    *pointer = Pointer { screen, world, tile, over_ui };
+}
+
+/// While the left button is held on an uncle: draw a line to the cursor and
+/// light up the market when it's under the cursor. Letting go on the market
+/// sends the haul. Holding the button and sweeping over dozing uncles wakes them.
+#[allow(clippy::too_many_arguments)]
+pub fn drag_dispatch_system(
+    mouse: Res<ButtonInput<MouseButton>>,
+    pointer: Res<Pointer>,
+    mut drag: ResMut<UncleDrag>,
+    mut uncles_q: Query<(Entity, &mut Uncle)>,
+    market_q: Query<&MarketTile>,
+    ponds_q: Query<&ShrimpPond>,
+    grid: Res<TileGrid>,
+    mut gizmos: Gizmos,
+    mut dispatched: EventWriter<HaulDispatchedEvent>,
+    mut woken: EventWriter<UncleWokenEvent>,
+) {
+    let Some(world) = pointer.world else { return };
+
+    // Sweep-to-wake.
+    if mouse.pressed(MouseButton::Left) && !pointer.over_ui {
+        if let Some(tile) = pointer.tile {
+            let hit = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile);
+            if let Some((e, mut uncle)) = hit.and_then(|e| uncles_q.get_mut(e).ok()) {
+                if wake_uncle(&mut uncle) {
+                    woken.send(UncleWokenEvent { uncle: e });
+                }
+            }
+        }
+    }
+
+    let Some(dragged) = drag.uncle else { return };
+    let Ok((_, uncle)) = uncles_q.get(dragged) else {
+        drag.uncle = None;
+        return;
+    };
+    let dragging = world.distance(drag.start) > DRAG_THRESHOLD_PX;
+    let over_market = market_q.iter().find(|m| point_in_square(world, tile_world_pos(m.x, m.y), TILE_SIZE / 2.0));
+
+    if mouse.pressed(MouseButton::Left) {
+        if dragging && uncle.trip == UncleTrip::Fishing {
+            let hot = over_market.is_some();
+            let color = if hot { palette::GOOD } else { palette::GOLD };
+            gizmos.line_2d(uncle.pos, world, color);
+            gizmos.circle_2d(world, 6.0, color);
+            for m in market_q.iter() {
+                let size = if hot { TILE_SIZE + 6.0 } else { TILE_SIZE };
+                gizmos.rect_2d(tile_world_pos(m.x, m.y), 0.0, Vec2::splat(size), color);
+            }
+        }
+        return;
+    }
+
+    // Released.
+    drag.uncle = None;
+    if !dragging {
+        return;
+    }
+    let Some(market) = over_market else { return };
+    let market = IVec2::new(market.x as i32, market.y as i32);
+    let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
+    if let Ok((e, mut uncle)) = uncles_q.get_mut(dragged) {
+        let fish_count = uncle.basket.fish.len();
+        if send_to_market(&mut uncle, &grid, market, &ponds) {
+            dispatched.send(HaulDispatchedEvent { uncle: e, fish_count });
+        }
+    }
+}
+
+/// Thicker drag lines than the 2 px default.
+pub fn configure_gizmos(mut store: ResMut<GizmoConfigStore>) {
+    store.config_mut::<DefaultGizmoConfigGroup>().0.line_width = 4.0;
+}
+
+/// Spawns the hover tooltip once; `update_hover_tooltip` fills it in.
+pub fn spawn_hover_tooltip(mut commands: Commands, ui: Res<UiAssets>) {
+    commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    position_type: PositionType::Absolute,
+                    padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
+                    border: UiRect::all(Val::Px(2.0)),
+                    max_width: Val::Px(300.0),
+                    ..default()
+                },
+                background_color: palette::BG.with_alpha(0.94).into(),
+                border_color: palette::BORDER.into(),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                visibility: Visibility::Hidden,
+                z_index: ZIndex::Global(40),
+                ..default()
+            },
+            HoverTooltip,
+        ))
+        .with_children(|tip| {
+            tip.spawn((
+                TextBundle::from_section("", TextStyle { font: ui.body.clone(), font_size: 12.0, color: palette::TEXT_MAIN }),
+                HoverTooltipText,
+            ));
+        });
+}
+
+/// A line of tooltip text.
+struct Line(String, Color, bool);
+
+/// What the hover tooltip says about the tile under the cursor.
+#[allow(clippy::too_many_arguments)]
+pub fn update_hover_tooltip(
+    pointer: Res<Pointer>,
+    drag: Res<UncleDrag>,
+    menu: Res<crate::resources::TileMenu>,
+    ui: Res<UiAssets>,
+    grid: Res<TileGrid>,
+    director: Res<LoreEventDirector>,
+    uncles_q: Query<(Entity, &Uncle)>,
+    ponds_q: Query<&ShrimpPond>,
+    market_q: Query<&MarketTile>,
+    mut tip_q: Query<(&mut Style, &mut Visibility), With<HoverTooltip>>,
+    mut text_q: Query<&mut Text, With<HoverTooltipText>>,
+) {
+    let Ok((mut style, mut vis)) = tip_q.get_single_mut() else { return };
+    let hidden = pointer.over_ui || drag.uncle.is_some() || menu.tile.is_some();
+    let (Some(screen), Some(world), Some(tile), false) = (pointer.screen, pointer.world, pointer.tile, hidden) else {
+        *vis = Visibility::Hidden;
+        return;
+    };
+    let (x, y) = (tile.x as usize, tile.y as usize);
+    let mut lines: Vec<Line> = Vec::new();
+
+    if let Some(e) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile) {
+        let (_, uncle) = uncles_q.get(e).unwrap();
+        lines.push(Line(uncle.uncle_type.name().to_uppercase(), palette::GOLD, true));
+        let doing = match uncle.trip {
+            UncleTrip::Fishing => uncle.mood.label(),
+            UncleTrip::ToMarket => format!("WALKING TO MARKET · {} tiles", uncle.path.len()),
+            UncleTrip::Returning => format!("WALKING HOME · {} tiles", uncle.path.len()),
+        };
+        let mood_color = if uncle.mood.is_asleep() { palette::ALERT } else { palette::TEXT_MUTED };
+        lines.push(Line(doing, mood_color, false));
+        lines.push(Line(
+            format!("Basket {}/{} · {}g", uncle.basket.fish.len(), uncle.basket.capacity, uncle.basket.total_value()),
+            palette::TEXT_MAIN,
+            false,
+        ));
+        for fish in uncle.basket.fish.iter().rev().take(6) {
+            let esc = fish.calculate_escape_chance() * director.escape_mult() * 100.0;
+            lines.push(Line(
+                format!("  {} {}g  esc {:.1}%/s", fish.name, fish.value, esc),
+                fish.rarity.color(),
+                false,
+            ));
+        }
+        if uncle.basket.fish.len() > 6 {
+            lines.push(Line(format!("  …and {} more", uncle.basket.fish.len() - 6), palette::TEXT_MUTED, false));
+        }
+        let hint = if uncle.trip == UncleTrip::Fishing && !uncle.basket.fish.is_empty() {
+            "Drag onto the market to sell · right-click for options"
+        } else {
+            "Right-click for options"
+        };
+        lines.push(Line(hint.into(), palette::BORDER, false));
+    } else if market_q.iter().any(|m| m.x == x && m.y == y) {
+        lines.push(Line("RARE FISH MARKET".into(), palette::GOLD, true));
+        lines.push(Line("Drag an uncle here to sell their basket.".into(), palette::TEXT_MAIN, false));
+    } else if let Some(pond) = ponds_q.iter().find(|p| p.x == x && p.y == y) {
+        lines.push(Line("SHRIMP POND".into(), palette::CORAL, true));
+        let tps = pond.euro_shrimp_units as f32 * SHRIMP_TONS_PER_UNIT / SHRIMP_HARVEST_SECONDS;
+        lines.push(Line(format!("{} euro shrimp unit(s) · {:.1} t/s", pond.euro_shrimp_units, tps), palette::TEXT_MAIN, false));
+    } else {
+        let (title, detail) = match grid.at(x as i32, y as i32) {
+            Some(TileType::Water) => ("CASPIAN WATER", "Uncles cast here from the coast."),
+            Some(TileType::CoastalLand) => ("COAST", "Hire an uncle here. Right-click to pick one."),
+            Some(TileType::InlandLand) => ("STEPPE", "Dig a shrimp pond here. Right-click for options."),
+            None => ("", ""),
+        };
+        lines.push(Line(title.into(), palette::TEXT_MUTED, true));
+        lines.push(Line(detail.into(), palette::TEXT_MAIN, false));
+    }
+
+    let Ok(mut text) = text_q.get_single_mut() else { return };
+    text.sections = lines
+        .iter()
+        .enumerate()
+        .map(|(i, Line(s, color, bold))| {
+            let font = if *bold { ui.display.clone() } else { ui.body.clone() };
+            let size = if *bold { 13.0 } else { 11.0 };
+            let nl = if i + 1 < lines.len() { "\n" } else { "" };
+            TextSection::new(format!("{s}{nl}"), TextStyle { font, font_size: size, color: *color })
+        })
+        .collect();
+    // Sit below-right of the cursor; flip left near the right edge.
+    let flip = screen.x > 1400.0 - 320.0;
+    style.left = if flip { Val::Auto } else { Val::Px(screen.x + 18.0) };
+    style.right = if flip { Val::Px(1400.0 - screen.x + 18.0) } else { Val::Auto };
+    style.top = Val::Px((screen.y + 18.0).min(900.0 - 40.0 - 16.0 * lines.len() as f32));
+    *vis = Visibility::Visible;
+}

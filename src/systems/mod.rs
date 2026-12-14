@@ -4,3 +4,4 @@ pub mod gameplay;
 pub mod ui;
 pub mod day_night;
 pub mod save;
+pub mod tile_menu;

@@ -180,6 +180,7 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                 ..default()
             },
             LoreBanner,
+            BlocksPointer,
         ))
         .with_children(|bar| {
             bar.spawn(NodeBundle {
@@ -226,13 +227,13 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
 }
 
 fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
-    root.spawn(panel(Style {
+    root.spawn((panel(Style {
         height: Val::Px(HEADER_H),
         padding: UiRect::horizontal(Val::Px(18.0)),
         align_items: AlignItems::Center,
         column_gap: Val::Px(12.0),
         ..default()
-    }))
+    }), BlocksPointer))
     .with_children(|bar| {
         bar.spawn(NodeBundle {
             style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() },
@@ -290,13 +291,13 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
 }
 
 fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
-    main.spawn(panel(Style {
+    main.spawn((panel(Style {
         width: Val::Px(LEFT_W),
         flex_direction: FlexDirection::Column,
         padding: UiRect::all(Val::Px(12.0)),
         row_gap: Val::Px(10.0),
         ..default()
-    }))
+    }), BlocksPointer))
     .with_children(|side| {
         side.spawn(text("HIRE UNCLES", &ui.display, 16.0, TEXT_MUTED));
 
@@ -311,7 +312,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         spawn_shrimp_market(side, ui);
 
         side.spawn(text(
-            "Coast tiles: uncles. Steppe tiles: ponds.\nClick an uncle to open their basket.",
+            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nClick dozing uncles for a Hustle Surge.",
             &ui.body,
             10.0,
             TEXT_MUTED,
@@ -576,13 +577,13 @@ fn short_name(uncle: UncleType) -> &'static str {
 }
 
 fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
-    main.spawn(panel(Style {
+    main.spawn((panel(Style {
         width: Val::Px(RIGHT_W),
         flex_direction: FlexDirection::Column,
         padding: UiRect::all(Val::Px(12.0)),
         row_gap: Val::Px(10.0),
         ..default()
-    }))
+    }), BlocksPointer))
     .with_children(|side| {
         side.spawn((text("BASKET", &ui.display, 16.0, TEXT_MUTED), BasketTitleText));
 

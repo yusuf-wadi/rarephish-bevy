@@ -19,11 +19,13 @@ pub fn uncle_fishing_system(
 ) {
     for (entity, mut uncle) in uncles_q.iter_mut() {
         // Full baskets and uncles on the road to market don't fish.
-        if uncle.basket.is_full() || uncle.trip != UncleTrip::Fishing {
+        // Sleeping uncles don't either.
+        if uncle.basket.is_full() || uncle.trip != UncleTrip::Fishing || uncle.mood.is_asleep() {
             continue;
         }
 
-        uncle.fishing_timer.tick(time.delta().mul_f32(director.catch_speed_mult()));
+        let speed = director.catch_speed_mult() * uncle.mood.speed_mult();
+        uncle.fishing_timer.tick(time.delta().mul_f32(speed));
 
         if uncle.fishing_timer.just_finished() {
             let luck = uncle.uncle_type.part_luck() + market.chum_luck();

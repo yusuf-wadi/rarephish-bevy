@@ -375,3 +375,38 @@ impl Default for RaidDirector {
 /// The map's tile types, kept for pathfinding.
 #[derive(Resource, Default, Clone)]
 pub struct TileGrid(pub Vec<Vec<crate::components::TileType>>);
+
+impl TileGrid {
+    /// Tile type at (x, y), or None off the map.
+    pub fn at(&self, x: i32, y: i32) -> Option<crate::components::TileType> {
+        if x < 0 || y < 0 {
+            return None;
+        }
+        self.0.get(y as usize).and_then(|r| r.get(x as usize)).copied()
+    }
+}
+
+/// Where the cursor is: in the world, which tile, and whether a UI panel is under it.
+#[derive(Resource, Default, Debug)]
+pub struct Pointer {
+    pub screen: Option<Vec2>,
+    pub world: Option<Vec2>,
+    pub tile: Option<UVec2>,
+    pub over_ui: bool,
+}
+
+/// An uncle being dragged toward the market with the left button.
+#[derive(Resource, Default, Debug)]
+pub struct UncleDrag {
+    pub uncle: Option<Entity>,
+    pub start: Vec2,
+}
+
+/// The right-click tile menu: which tile it's for and where it sits on screen.
+#[derive(Resource, Default, Debug)]
+pub struct TileMenu {
+    pub tile: Option<UVec2>,
+    pub screen: Vec2,
+    /// Set when the menu needs rebuilding.
+    pub dirty: bool,
+}

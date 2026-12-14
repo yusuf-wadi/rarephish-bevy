@@ -117,6 +117,33 @@ pub struct RaiderEscapedEvent {
     pub loot: String,
 }
 
+/// A dozing uncle was woken into a Hustle Surge.
+#[derive(Event, Clone, Debug)]
+pub struct UncleWokenEvent {
+    pub uncle: Entity,
+}
+
+/// An uncle nodded off at night.
+#[derive(Event, Clone, Debug)]
+pub struct UncleDozedEvent {
+    pub uncle: Entity,
+}
+
+/// An uncle set off for the market with their basket.
+#[derive(Event, Clone, Debug)]
+pub struct HaulDispatchedEvent {
+    pub uncle: Entity,
+    pub fish_count: usize,
+}
+
+/// A tile-menu entry was picked for tile (x, y).
+#[derive(Event, Clone, Debug)]
+pub struct TileActionEvent {
+    pub x: u32,
+    pub y: u32,
+    pub action: crate::components::TileAction,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -135,6 +162,10 @@ impl Plugin for GameEventsPlugin {
             .add_event::<LoreEventEnded>()
             .add_event::<RaidStartedEvent>()
             .add_event::<RaiderBonkedEvent>()
-            .add_event::<RaiderEscapedEvent>();
+            .add_event::<RaiderEscapedEvent>()
+            .add_event::<UncleWokenEvent>()
+            .add_event::<UncleDozedEvent>()
+            .add_event::<HaulDispatchedEvent>()
+            .add_event::<TileActionEvent>();
     }
 }

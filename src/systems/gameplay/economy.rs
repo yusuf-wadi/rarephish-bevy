@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use crate::components::{CashOutAllButton, CashOutButton, MarketTile, SelectedUncleMarker, ShrimpPond, Uncle, UncleTrip};
-use crate::events::{CashOutBlockedEvent, CashOutBlockedReason, FishDiscardedEvent};
+use crate::events::{CashOutBlockedEvent, CashOutBlockedReason, FishDiscardedEvent, HaulDispatchedEvent};
 use crate::resources::TileGrid;
 use super::market::send_to_market;
 
@@ -39,11 +39,12 @@ fn pond_tiles(ponds_q: &Query<&ShrimpPond>) -> Vec<IVec2> {
 pub fn cash_out_selected_uncle(
     keyboard: Res<ButtonInput<KeyCode>>,
     button_q: Query<&Interaction, (Changed<Interaction>, With<CashOutButton>)>,
-    mut uncles_q: Query<&mut Uncle, With<SelectedUncleMarker>>,
+    mut uncles_q: Query<(Entity, &mut Uncle), With<SelectedUncleMarker>>,
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
     mut blocked_events: EventWriter<CashOutBlockedEvent>,
+    mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
     let clicked = button_q.iter().any(|i| *i == Interaction::Pressed);
     if !keyboard.just_pressed(KeyCode::Space) && !clicked {
@@ -52,7 +53,7 @@ pub fn cash_out_selected_uncle(
     let Ok(market) = market_q.get_single() else { return };
     let market = IVec2::new(market.x as i32, market.y as i32);
     let ponds = pond_tiles(&ponds_q);
-    for mut uncle in uncles_q.iter_mut() {
+    for (entity, mut uncle) in uncles_q.iter_mut() {
         let reason = match uncle.trip {
             UncleTrip::ToMarket | UncleTrip::Returning => Some(CashOutBlockedReason::OnTheRoad),
             UncleTrip::Fishing if uncle.basket.fish.is_empty() => Some(CashOutBlockedReason::EmptyBasket),
@@ -63,7 +64,10 @@ pub fn cash_out_selected_uncle(
                 blocked_events.send(CashOutBlockedEvent { reason });
             }
             None => {
-                send_to_market(&mut uncle, &grid, market, &ponds);
+                let fish_count = uncle.basket.fish.len();
+                if send_to_market(&mut uncle, &grid, market, &ponds) {
+                    dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
+                }
             }
         }
     }
@@ -73,10 +77,11 @@ pub fn cash_out_selected_uncle(
 pub fn cash_out_all_uncles(
     keyboard: Res<ButtonInput<KeyCode>>,
     button_q: Query<&Interaction, (Changed<Interaction>, With<CashOutAllButton>)>,
-    mut uncles_q: Query<&mut Uncle>,
+    mut uncles_q: Query<(Entity, &mut Uncle)>,
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
+    mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
     let clicked = button_q.iter().any(|i| *i == Interaction::Pressed);
     if !keyboard.just_pressed(KeyCode::KeyA) && !clicked {
@@ -85,7 +90,10 @@ pub fn cash_out_all_uncles(
     let Ok(market) = market_q.get_single() else { return };
     let market = IVec2::new(market.x as i32, market.y as i32);
     let ponds = pond_tiles(&ponds_q);
-    for mut uncle in uncles_q.iter_mut() {
-        send_to_market(&mut uncle, &grid, market, &ponds);
+    for (entity, mut uncle) in uncles_q.iter_mut() {
+        let fish_count = uncle.basket.fish.len();
+        if send_to_market(&mut uncle, &grid, market, &ponds) {
+            dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
+        }
     }
 }

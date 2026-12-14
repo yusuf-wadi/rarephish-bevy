@@ -1,7 +1,8 @@
 use bevy::prelude::*;
+use crate::constants::HUSTLE_SECONDS;
 use crate::events::{
     CashOutBlockedEvent, CashOutBlockedReason, CashOutEvent, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
-    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, RaidStartedEvent, RaiderEscapedEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
+    FishDiscoveredEvent, HaulDispatchedEvent, LoreEventEnded, UncleDozedEvent, UncleWokenEvent, LoreEventStarted, RaidStartedEvent, RaiderEscapedEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
 };
 
 /// Prints the same console messages the game always has, now driven by events.
@@ -20,7 +21,19 @@ pub fn log_gameplay_events(
     mut lore_ended: EventReader<LoreEventEnded>,
     mut raids: EventReader<RaidStartedEvent>,
     mut raider_escapes: EventReader<RaiderEscapedEvent>,
+    mut hauls: EventReader<HaulDispatchedEvent>,
+    mut woken: EventReader<UncleWokenEvent>,
+    mut dozed: EventReader<UncleDozedEvent>,
 ) {
+    for ev in hauls.read() {
+        println!("🧺 Haul of {} fish heading to the Rare Fish Market", ev.fish_count);
+    }
+    for _ in woken.read() {
+        println!("⚡ Uncle woken: Hustle Surge, 2x for {HUSTLE_SECONDS}s");
+    }
+    for _ in dozed.read() {
+        println!("💤 An uncle nodded off");
+    }
     for ev in raids.read() {
         println!("🌀 A rift opens: {} Wind Maxer(s) from Dimension Z incoming!", ev.raiders);
     }

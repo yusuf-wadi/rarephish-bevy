@@ -85,6 +85,13 @@ pub fn tile_world_pos(x: usize, y: usize) -> Vec2 {
     )
 }
 
+/// Inverse of `tile_world_pos`: the tile under a world point, if it's on the map.
+pub fn world_to_tile(world: Vec2, grid: &TileGrid) -> Option<UVec2> {
+    let x = (world.x / TILE_SIZE + TILE_WIDTH as f32 / 2.0).round() as i32;
+    let y = (world.y / TILE_SIZE + TILE_HEIGHT as f32 / 2.0).round() as i32;
+    grid.at(x, y).map(|_| UVec2::new(x as u32, y as u32))
+}
+
 /// Rolls and spawns the map from the seed's RNG; returns the tile grid.
 pub(crate) fn spawn_world(
     commands: &mut Commands,
