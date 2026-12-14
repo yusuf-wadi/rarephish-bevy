@@ -496,10 +496,13 @@ pub fn update_fishdex_display(
         Some((name, value)) => format!("{name} ({value}g)"),
         None => "none yet".to_string(),
     };
+    let parts_total: usize = catalog.slots().iter().map(|(_, p)| p.len()).sum();
     text.sections[0].value = format!(
-        "{} / {} combos discovered\nBest: {}",
+        "{} / {} combos · {} / {} parts\nBest: {}\nX opens the FishDex",
         fishdex.discovered_signatures.len(),
         catalog.combination_count(),
+        fishdex.discovered_parts.len(),
+        parts_total,
         best,
     );
 }

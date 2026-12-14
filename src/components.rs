@@ -184,6 +184,13 @@ impl UncleBasket {
         self.fish.iter().map(|f| f.value).sum()
     }
 
+    /// Escape multiplier from anchor fish in the basket: each anchor point cuts
+    /// everyone's escape chance, down to MAX_ANCHOR_CALM.
+    pub fn anchor_calm(&self) -> f32 {
+        let anchors: f32 = self.fish.iter().map(|f| f.anchor()).sum();
+        (1.0 - anchors).max(1.0 - crate::constants::MAX_ANCHOR_CALM)
+    }
+
     pub fn remove_fish(&mut self, index: usize) -> Option<Fish> {
         if index < self.fish.len() {
             Some(self.fish.remove(index))
@@ -353,6 +360,9 @@ pub struct FishPart {
     pub value_mult: f32,
     pub escape_delta: f32,
     pub tag: LoreTag,
+    /// Anchor strength: calms every fish in the same basket (Fiber-Optic parts).
+    #[serde(default)]
+    pub stabilizer: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -381,6 +391,11 @@ impl Fish {
     /// current rate (the % the tooltips show).
     pub fn escape_odds(&self, lore_mult: f32) -> f32 {
         1.0 - (-self.calculate_escape_chance() * lore_mult * crate::constants::ESCAPE_ODDS_WINDOW).exp()
+    }
+
+    /// How much this fish steadies its basket mates.
+    pub fn anchor(&self) -> f32 {
+        self.parts.iter().map(|p| p.stabilizer).sum()
     }
 
     /// The non-Standard tag most of its parts share, if any.

@@ -227,6 +227,10 @@ impl ShrimpMarket {
 pub struct FishDex {
     pub discovered_signatures: HashSet<String>,
     pub best_catch: Option<(String, u32)>,
+    /// Parts seen so far, as "slot:id" (slot 0 aura .. 3 tail).
+    pub discovered_parts: HashSet<String>,
+    /// The overlay listing every part (X).
+    pub open: bool,
 }
 
 impl FishDex {
@@ -235,7 +239,23 @@ impl FishDex {
         if self.best_catch.as_ref().map_or(true, |(_, v)| fish.value > *v) {
             self.best_catch = Some((fish.name.clone(), fish.value));
         }
-        self.discovered_signatures.insert(fish.signature.clone())
+        self.add_signature(&fish.signature)
+    }
+
+    /// Adds a combination (and its four parts) by signature `aura:tech_mod:species:tail`.
+    pub fn add_signature(&mut self, signature: &str) -> bool {
+        for (slot, id) in signature.split(':').enumerate() {
+            self.discovered_parts.insert(Self::part_key(slot, id));
+        }
+        self.discovered_signatures.insert(signature.to_string())
+    }
+
+    pub fn part_key(slot: usize, id: &str) -> String {
+        format!("{slot}:{id}")
+    }
+
+    pub fn has_part(&self, slot: usize, id: &str) -> bool {
+        self.discovered_parts.contains(&Self::part_key(slot, id))
     }
 }
 

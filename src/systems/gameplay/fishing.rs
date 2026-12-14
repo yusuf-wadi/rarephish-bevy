@@ -108,7 +108,7 @@ mod tests {
     use rand::SeedableRng;
 
     fn part(id: &str, name: &str, weight: u32, points: u32, mult: f32, tag: LoreTag) -> FishPart {
-        FishPart { id: id.into(), name: name.into(), weight, rarity_points: points, value_mult: mult, escape_delta: 0.0, tag }
+        FishPart { id: id.into(), name: name.into(), weight, rarity_points: points, value_mult: mult, escape_delta: 0.0, tag, stabilizer: 0.0 }
     }
 
     #[test]
