@@ -36,10 +36,15 @@ fn main() {
                         title: "Rarephish".into(),
                         resolution: (1400.0_f32, 900.0_f32).into(),
                         resizable: false,
+                        // Web build: draw into the page's canvas (see web/index.html).
+                        canvas: Some("#rarephish".into()),
                         ..default()
                     }),
                     ..default()
                 })
+                // Static web hosts often answer missing .meta files with an
+                // HTML page; there are no .meta files, so don't ask for them.
+                .set(AssetPlugin { meta_check: bevy::asset::AssetMetaCheck::Never, ..default() })
                 // Pixel art stays crisp when scaled up.
                 .set(ImagePlugin::default_nearest()),
         )

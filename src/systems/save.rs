@@ -85,13 +85,36 @@ pub struct PondSave {
 
 pub fn write_save(save: &SaveGame, path: &Path) -> Result<(), String> {
     let text = ron::ser::to_string_pretty(save, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        // In the browser the save lives in localStorage under its path.
+        return web_storage()?
+            .set_item(&path.to_string_lossy(), &text)
+            .map_err(|_| "browser storage is full or blocked".to_string());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn web_storage() -> Result<web_sys::Storage, String> {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .ok_or_else(|| "browser storage isn't available".to_string())
+}
+
 pub fn read_save(path: &Path) -> Result<SaveGame, String> {
+    #[cfg(target_arch = "wasm32")]
+    let text = web_storage()?
+        .get_item(&path.to_string_lossy())
+        .ok()
+        .flatten()
+        .ok_or_else(|| "no save yet".to_string())?;
+    #[cfg(not(target_arch = "wasm32"))]
     let text = std::fs::read_to_string(path).map_err(|_| "no save file yet".to_string())?;
     let save: SaveGame = ron::from_str(&text).map_err(|e| format!("save file is damaged: {e}"))?;
     if save.version != SAVE_VERSION {

@@ -108,8 +108,8 @@ pub struct WorldSeed {
 
 impl Default for WorldSeed {
     fn default() -> Self {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let seed = bevy::utils::SystemTime::now()
+            .duration_since(bevy::utils::SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         Self {
@@ -121,8 +121,8 @@ impl Default for WorldSeed {
 
 impl WorldSeed {
     pub fn new_seed(&mut self) {
-        self.seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        self.seed = bevy::utils::SystemTime::now()
+            .duration_since(bevy::utils::SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
