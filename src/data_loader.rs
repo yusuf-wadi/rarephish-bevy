@@ -46,7 +46,7 @@ impl PartCatalog {
         Ok(())
     }
 
-    fn slots(&self) -> [(&'static str, &Vec<FishPart>); 4] {
+    pub fn slots(&self) -> [(&'static str, &Vec<FishPart>); 4] {
         [
             ("auras", &self.auras),
             ("tech_mods", &self.tech_mods),

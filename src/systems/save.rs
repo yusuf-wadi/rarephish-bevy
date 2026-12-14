@@ -283,7 +283,11 @@ pub fn apply_pending_load(
     }
     {
         let mut dex = state.p2();
-        dex.discovered_signatures = save.fishdex.iter().cloned().collect();
+        dex.discovered_signatures.clear();
+        dex.discovered_parts.clear();
+        for sig in &save.fishdex {
+            dex.add_signature(sig);
+        }
         dex.best_catch = save.best_catch.clone();
     }
     {

@@ -8,7 +8,10 @@
 //                 luck also boosts parts with more points
 //   value_mult    multiplied across the 4 parts, times the base value
 //   escape_delta  summed across the 4 parts; +0.10 = 10% more slippery
-//   tag           3+ parts sharing a non-Standard tag = 2x value synergy
+//   tag           3+ parts sharing a non-Standard tag = 2x value synergy;
+//                 3+ fish sharing a tag in one basket = +50% haul combo
+//   stabilizer    optional. An "anchor" fish calms the whole basket: each
+//                 point cuts everyone's escape chance (0.15 = -15%, floor -50%)
 //   name          "" leaves the part out of the fish's display name
 (
     auras: [
@@ -22,6 +25,7 @@
         (id: "none",           name: "",               weight: 55, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
         (id: "air_fryer",      name: "Air-Fryer",      weight: 20, rarity_points: 5,  value_mult: 1.4, escape_delta: 0.0,   tag: FiveG),
         (id: "turbine",        name: "Turbine",        weight: 14, rarity_points: 7,  value_mult: 1.7, escape_delta: 0.10,  tag: Caspian),
+        (id: "fiber_optic",    name: "Fiber-Optic",    weight: 9,  rarity_points: 6,  value_mult: 1.5, escape_delta: -0.20, tag: FiveG, stabilizer: 0.15),
         (id: "prayer_bead",    name: "Prayer-Bead",    weight: 8,  rarity_points: 10, value_mult: 2.2, escape_delta: -0.10, tag: UncleBlessed),
         (id: "magma_core",     name: "Magma-Core",     weight: 3,  rarity_points: 16, value_mult: 3.2, escape_delta: 0.20,  tag: HollowEarth),
     ],
@@ -37,6 +41,7 @@
         (id: "fin",            name: "",               weight: 50, rarity_points: 0,  value_mult: 1.0, escape_delta: 0.0,   tag: Standard),
         (id: "fan_tail",       name: "Fan-Tail",       weight: 25, rarity_points: 2,  value_mult: 1.2, escape_delta: 0.0,   tag: Standard),
         (id: "antenna_tail",   name: "Antenna-Tail",   weight: 14, rarity_points: 6,  value_mult: 1.6, escape_delta: 0.05,  tag: FiveG),
+        (id: "fiber_tail",     name: "Fiber-Whisker",  weight: 10, rarity_points: 5,  value_mult: 1.4, escape_delta: -0.10, tag: FiveG, stabilizer: 0.10),
         (id: "rosary_tail",    name: "Rosary-Tail",    weight: 8,  rarity_points: 9,  value_mult: 2.0, escape_delta: -0.10, tag: UncleBlessed),
         (id: "obsidian_tail",  name: "Obsidian-Tail",  weight: 3,  rarity_points: 15, value_mult: 3.0, escape_delta: 0.15,  tag: HollowEarth),
     ],

@@ -112,6 +112,9 @@ pub const ESCAPE_ODDS_WINDOW: f32 = 10.0;
 /// A fish that wins its escape roll thrashes this long first: the window to act.
 pub const THRASH_SECONDS: f32 = 2.5;
 
+/// Anchor fish (Fiber-Optic parts) can calm a basket's escape chance by at most this much.
+pub const MAX_ANCHOR_CALM: f32 = 0.5;
+
 // === Haul combos ===
 pub const HAUL_PER_FISH: f32 = 0.15;
 pub const HAUL_TAG_BONUS: f32 = 0.5;
@@ -167,3 +170,8 @@ pub const HUSTLE_SECONDS: f32 = 10.0;
 pub const HUSTLE_SPEED_MULT: f32 = 2.0;
 /// Pointer travel (px) before a left press on an uncle counts as a drag.
 pub const DRAG_THRESHOLD_PX: f32 = 12.0;
+
+// === Catch feed and halos (Sprint 3) ===
+/// Lines in the bottom-right catch feed, and how long each stays.
+pub const FEED_LINES: usize = 6;
+pub const FEED_SECONDS: f32 = 9.0;

@@ -21,6 +21,7 @@ pub fn fish_escape_system(
 
     for (entity, mut uncle) in uncles_q.iter_mut() {
         let holding_tight = uncle.sprinting;
+        let calm = uncle.basket.anchor_calm();
         let mut escaped_indices = Vec::new();
 
         for (i, fish) in uncle.basket.fish.iter_mut().enumerate() {
@@ -32,7 +33,7 @@ pub fn fish_escape_system(
                 Some(left) if left <= delta => escaped_indices.push(i),
                 Some(left) => fish.thrash = Some(left - delta),
                 None => {
-                    let chance = fish.calculate_escape_chance() * director.escape_mult() * delta;
+                    let chance = fish.calculate_escape_chance() * director.escape_mult() * calm * delta;
                     if rng.gen::<f32>() < chance {
                         fish.thrash = Some(THRASH_SECONDS);
                     }
@@ -93,6 +94,21 @@ mod tests {
         let first = loss_over(FishRarity::Rare, 30.0);
         let both = loss_over(FishRarity::Rare, 60.0);
         assert!(both - first > first * (1.0 - first));
+    }
+
+    #[test]
+    fn anchor_fish_calm_the_basket_down_to_half() {
+        let mut basket = crate::components::UncleBasket::new(8);
+        basket.fish.push(plain_fish(FishRarity::Rare));
+        assert_eq!(basket.anchor_calm(), 1.0);
+        let mut anchor = plain_fish(FishRarity::Common);
+        anchor.parts.tech_mod.stabilizer = 0.15;
+        basket.fish.push(anchor.clone());
+        assert!((basket.anchor_calm() - 0.85).abs() < 1e-6);
+        for _ in 0..5 {
+            basket.fish.push(anchor.clone());
+        }
+        assert_eq!(basket.anchor_calm(), 0.5);
     }
 
     #[test]

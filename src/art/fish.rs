@@ -210,6 +210,14 @@ fn tail(id: &str, (tx, ty): (i32, i32)) -> Layer {
             }
             l.line((tx - 7, ty - 1), (tx - 8, ty + 3), EMBER);
         }
+        "fiber_tail" => {
+            // Optic whiskers that fan out and glow at the ends: a stabilising anchor.
+            for (k, tip) in [(-5, TEAL), (-2, [0xc0, 0xff, 0xf0]), (2, SAFFRON), (5, TEAL)] {
+                l.line((tx, ty), (tx - 7, ty + k), UI[3]);
+                l.set(tx - 8, ty + k, tip);
+            }
+            l.rect(tx - 1, ty - 1, tx, ty + 1, IRON);
+        }
         "obsidian_tail" => {
             for y in -5i32..=5 {
                 for x in (tx - 6)..=tx {
@@ -255,6 +263,19 @@ fn tech_mod(id: &str, (mx, my): (i32, i32), sp: &Species) -> Layer {
                 l.set(gx, y, WOOD[2]);
                 l.set(gx - 1, y + 1, WOOD[1]);
             }
+        }
+        "fiber_optic" => {
+            // A bundle of light strands off the back, each tip glowing a different colour.
+            let tips = [TEAL, SAFFRON, SHRIMP[1], [0xc0, 0xff, 0xf0]];
+            for (i, tip) in tips.into_iter().enumerate() {
+                let dx = i as i32 * 2 - 3;
+                let top = my - 4 - (i as i32 % 2);
+                l.line((mx, my), (mx + dx, top), UI[3]);
+                l.set(mx + dx, top, tip);
+                l.set_a(mx + dx, top - 1, tip, 120);
+            }
+            l.rect(mx - 1, my - 1, mx + 1, my, IRON);
+            return l;
         }
         "magma_core" => {
             let cx = sp.tail.0 + 8;
