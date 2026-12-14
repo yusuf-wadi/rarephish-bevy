@@ -11,23 +11,6 @@ pub const HEADER_H: f32 = 72.0;
 pub const LEFT_W: f32 = 228.0;
 pub const RIGHT_W: f32 = 304.0;
 
-pub fn setup_camera(mut commands: Commands) {
-    // Shift the camera so the board (centered on world (−TILE/2, −TILE/2)) sits in
-    // the middle of the space between the side panels, not the middle of the window.
-    let window_center = Vec2::new(700.0, 450.0);
-    let left = OUTER_PAD + LEFT_W + GAP;
-    let right = 1400.0 - OUTER_PAD - RIGHT_W - GAP;
-    let top = OUTER_PAD + HEADER_H + GAP;
-    let bottom = 900.0 - OUTER_PAD;
-    let area_center = Vec2::new((left + right) / 2.0, (top + bottom) / 2.0);
-    let board_center = Vec2::splat(-crate::constants::TILE_SIZE / 2.0);
-    let offset = window_center - area_center;
-    commands.spawn(Camera2dBundle {
-        transform: Transform::from_xyz(board_center.x + offset.x, board_center.y - offset.y, 999.9),
-        ..default()
-    });
-}
-
 // ---------- small builders ----------
 
 fn text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Color) -> TextBundle {
@@ -312,7 +295,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         spawn_shrimp_market(side, ui);
 
         side.spawn(text(
-            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nClick dozing uncles for a Hustle Surge.",
+            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nRight-click a thrashing basket to sprint.\nWheel zoom · arrows pan · L lease land.",
             &ui.body,
             10.0,
             TEXT_MUTED,
@@ -609,7 +592,7 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             ..default()
         })
         .with_children(|col| {
-            col.spawn(small_label("BASKET VALUE (WITH MULTIPLIER)", ui));
+            col.spawn(small_label("HAUL VALUE (+15%/EXTRA FISH, +50% TAG COMBO)", ui));
             col.spawn((text("—", &ui.display, 16.0, GOLD), CatchValueText));
         });
 

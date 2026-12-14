@@ -17,7 +17,8 @@ use crate::resources::{
 use crate::systems::gameplay::{choose_facing, spawn_shrimp_pond, spawn_uncle};
 use crate::systems::tilemap::{spawn_world, tile_world_pos};
 
-pub const SAVE_VERSION: u32 = 1;
+/// 2: 48x32 canvas, lease rings, 2x2 market, uncle crews.
+pub const SAVE_VERSION: u32 = 2;
 
 pub fn save_path() -> PathBuf {
     PathBuf::from("saves").join("rarephish.ron")
@@ -39,6 +40,11 @@ pub struct SaveGame {
     pub lore: LoreSave,
     pub uncles: Vec<UncleSave>,
     pub ponds: Vec<PondSave>,
+    #[serde(default)]
+    pub lease_level: usize,
+    /// Lower-left tile of the market hall.
+    #[serde(default)]
+    pub market_at: Option<(usize, usize)>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -71,6 +77,8 @@ pub struct UncleSave {
     pub x: usize,
     pub y: usize,
     pub basket: Vec<Fish>,
+    #[serde(default)]
+    pub slot: u8,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -145,6 +153,7 @@ pub fn save_load_hotkeys(
     uncles_q: Query<&Uncle>,
     ponds_q: Query<&ShrimpPond>,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
+    extra: (Res<crate::resources::LandLease>, Query<&crate::components::MarketTile>),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
         let mut signatures: Vec<String> = fishdex.discovered_signatures.iter().cloned().collect();
@@ -178,12 +187,14 @@ pub fn save_load_hotkeys(
             },
             uncles: uncles_q
                 .iter()
-                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone() })
+                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone(), slot: u.slot })
                 .collect(),
             ponds: ponds_q
                 .iter()
                 .map(|p| PondSave { x: p.x, y: p.y, euro_shrimp_units: p.euro_shrimp_units })
                 .collect(),
+            lease_level: extra.0.level,
+            market_at: extra.1.get_single().ok().map(|m| (m.x, m.y)),
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -218,6 +229,7 @@ pub fn apply_pending_load(
         Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>, With<Raider>, With<RaidPortal>)>,
     >,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
+    (mut lease, mut site): (ResMut<crate::resources::LandLease>, ResMut<crate::resources::MarketSite>),
 ) {
     let Some(pending) = pending else { return };
     let save = pending.0.clone();
@@ -226,6 +238,9 @@ pub fn apply_pending_load(
     for e in old_q.iter() {
         commands.entity(e).despawn_recursive();
     }
+
+    lease.level = save.lease_level.min(crate::constants::LEASE_RINGS.len() - 1);
+    site.0 = save.market_at.map(|(x, y)| IVec2::new(x as i32, y as i32));
 
     // Same seed, same map. Then jump the RNG to where the save left it.
     world_seed.seed = save.seed;
@@ -244,7 +259,7 @@ pub fn apply_pending_load(
             x >= 0 && y >= 0 && in_bounds(x as usize, y as usize) && tiles[y as usize][x as usize] == TileType::Water
         };
         let facing = choose_facing(u.x, u.y, is_water);
-        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone());
+        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot);
     }
     for p in &save.ponds {
         if !in_bounds(p.x, p.y) {
@@ -322,7 +337,9 @@ mod tests {
                 cooldown_total: 60.0,
                 cooldown_elapsed: 60.0,
             },
-            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![] }],
+            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![], slot: 1 }],
+            lease_level: 1,
+            market_at: Some((20, 14)),
             ponds: vec![PondSave { x: 7, y: 8, euro_shrimp_units: 1 }],
         }
     }

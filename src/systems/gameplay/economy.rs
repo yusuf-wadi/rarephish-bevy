@@ -1,7 +1,7 @@
 use bevy::prelude::*;
-use crate::components::{CashOutAllButton, CashOutButton, MarketTile, SelectedUncleMarker, ShrimpPond, Uncle, UncleTrip};
+use crate::components::{CashOutAllButton, CashOutButton, MarketTile, SelectedUncleMarker, ShrimpPond, Uncle, UncleState};
 use crate::events::{CashOutBlockedEvent, CashOutBlockedReason, FishDiscardedEvent, HaulDispatchedEvent};
-use crate::resources::TileGrid;
+use crate::resources::{LandLease, TileGrid};
 use super::market::send_to_market;
 
 /// Remove lowest value fish from selected uncle's basket (R key)
@@ -34,7 +34,7 @@ fn pond_tiles(ponds_q: &Query<&ShrimpPond>) -> Vec<IVec2> {
 }
 
 /// Sends the selected uncle to the Rare Fish Market (Space or the button).
-/// They sell when they get there; fish can still slip away on the walk.
+/// They sell when they get there; fish keep getting restless on the walk.
 #[allow(clippy::too_many_arguments)]
 pub fn cash_out_selected_uncle(
     keyboard: Res<ButtonInput<KeyCode>>,
@@ -43,6 +43,7 @@ pub fn cash_out_selected_uncle(
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
+    lease: Res<LandLease>,
     mut blocked_events: EventWriter<CashOutBlockedEvent>,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
@@ -50,14 +51,13 @@ pub fn cash_out_selected_uncle(
     if !keyboard.just_pressed(KeyCode::Space) && !clicked {
         return;
     }
-    let Ok(market) = market_q.get_single() else { return };
-    let market = IVec2::new(market.x as i32, market.y as i32);
+    let Ok(&market) = market_q.get_single() else { return };
     let ponds = pond_tiles(&ponds_q);
     for (entity, mut uncle) in uncles_q.iter_mut() {
-        let reason = match uncle.trip {
-            UncleTrip::ToMarket | UncleTrip::Returning => Some(CashOutBlockedReason::OnTheRoad),
-            UncleTrip::Fishing if uncle.basket.fish.is_empty() => Some(CashOutBlockedReason::EmptyBasket),
-            UncleTrip::Fishing => None,
+        let reason = match uncle.state {
+            UncleState::ToMarket | UncleState::Returning => Some(CashOutBlockedReason::OnTheRoad),
+            UncleState::Fishing if uncle.basket.fish.is_empty() => Some(CashOutBlockedReason::EmptyBasket),
+            UncleState::Fishing => None,
         };
         match reason {
             Some(reason) => {
@@ -65,7 +65,7 @@ pub fn cash_out_selected_uncle(
             }
             None => {
                 let fish_count = uncle.basket.fish.len();
-                if send_to_market(&mut uncle, &grid, market, &ponds) {
+                if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
                     dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
                 }
             }
@@ -81,18 +81,18 @@ pub fn cash_out_all_uncles(
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
+    lease: Res<LandLease>,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
     let clicked = button_q.iter().any(|i| *i == Interaction::Pressed);
     if !keyboard.just_pressed(KeyCode::KeyA) && !clicked {
         return;
     }
-    let Ok(market) = market_q.get_single() else { return };
-    let market = IVec2::new(market.x as i32, market.y as i32);
+    let Ok(&market) = market_q.get_single() else { return };
     let ponds = pond_tiles(&ponds_q);
     for (entity, mut uncle) in uncles_q.iter_mut() {
         let fish_count = uncle.basket.fish.len();
-        if send_to_market(&mut uncle, &grid, market, &ponds) {
+        if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
             dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
         }
     }

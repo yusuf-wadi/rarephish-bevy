@@ -11,14 +11,17 @@ use crate::components::{
 use crate::constants::*;
 use crate::events::{RaidStartedEvent, RaiderBonkedEvent, RaiderEscapedEvent};
 use crate::resources::{ActiveLoreEvent, GameState, LoreEventDirector, RaidDirector, ShrimpMarket, WorldSeed};
-use crate::systems::tilemap::{board_center, board_size, tile_world_pos};
+use crate::systems::tilemap::tile_world_pos;
 
 const RAIDER_DRAW: f32 = raider::RAIDER_PX as f32 * PIXEL_SCALE;
 
-/// A point on the outer ring of tiles, on a random side.
-fn edge_point(rng: &mut impl Rng) -> Vec2 {
-    let half = board_size() / 2.0 - Vec2::splat(TILE_SIZE * 0.5);
-    let c = board_center();
+/// A point on the outer ring of leased tiles, on a random side.
+fn edge_point(rng: &mut impl Rng, lease: &crate::resources::LandLease) -> Vec2 {
+    let (min, max) = lease.bounds();
+    let lo = tile_world_pos(min.x as usize, min.y as usize);
+    let hi = tile_world_pos(max.x as usize, max.y as usize);
+    let half = (hi - lo) / 2.0;
+    let c = (lo + hi) / 2.0;
     let t = rng.gen_range(-1.0..=1.0);
     match rng.gen_range(0..4) {
         0 => c + Vec2::new(-half.x, t * half.y),
@@ -54,6 +57,7 @@ pub fn raid_director_system(
     ponds_q: Query<Entity, With<ShrimpPond>>,
     time: Res<Time>,
     mut started: EventWriter<RaidStartedEvent>,
+    lease: Res<crate::resources::LandLease>,
 ) {
     let storm = lore.is(ActiveLoreEvent::ZaraWindMaxingStorm);
     let speed = if storm { RAID_STORM_SPEEDUP } else { 1.0 };
@@ -77,7 +81,7 @@ pub fn raid_director_system(
     let count = if storm { 2 } else { 1 };
     for _ in 0..count {
         let target = targets[rng.gen_range(0..targets.len())];
-        let home = edge_point(rng);
+        let home = edge_point(rng, &lease);
         let raider = commands
             .spawn((
                 Raider {
@@ -306,9 +310,11 @@ mod tests {
     fn rifts_open_on_the_board_edge() {
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(1);
+        use crate::systems::tilemap::{board_center, board_size};
+        let lease = crate::resources::LandLease { level: 2 };
         let half = board_size() / 2.0;
         for _ in 0..100 {
-            let p = (edge_point(&mut rng) - board_center()).abs();
+            let p = (edge_point(&mut rng, &lease) - board_center()).abs();
             assert!(p.x <= half.x && p.y <= half.y, "inside the board");
             assert!(p.x >= half.x - TILE_SIZE || p.y >= half.y - TILE_SIZE, "on the outer ring");
         }

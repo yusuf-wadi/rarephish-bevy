@@ -82,7 +82,7 @@ pub fn load_ui_assets(
         selection_bracket: images.add(fishing::selection_bracket()),
         pond_frames: shrimp::pond_frames().map(|frame| images.add(frame)),
         raider: images.add(raider::raider()),
-        market: images.add(market::stall()),
+        market: images.add(market::hall()),
         portal: images.add(raider::portal()),
     });
 

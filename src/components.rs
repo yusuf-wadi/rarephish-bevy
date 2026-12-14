@@ -30,7 +30,7 @@ pub struct Uncle {
     pub fishing_timer: Timer,
     pub basket: UncleBasket,
     /// Fishing at home, or walking to / back from the Rare Fish Market.
-    pub trip: UncleTrip,
+    pub state: UncleState,
     /// Tiles still to walk, next first.
     pub path: Vec<IVec2>,
     /// Where the uncle stands right now (tile-center coordinates).
@@ -39,6 +39,31 @@ pub struct Uncle {
     pub faces_left: bool,
     /// Awake, dozing, burnt out or hustling.
     pub mood: UncleMood,
+    /// Place in the crew on this tile (0..CREW_MAX): drawn stacked up the tile.
+    pub slot: u8,
+    /// Emergency Sprint: 2x to market, basket held tight, burnout after.
+    pub sprinting: bool,
+}
+
+impl Uncle {
+    /// Where this uncle stands while fishing.
+    pub fn home_pos(&self) -> Vec2 {
+        crate::systems::tilemap::tile_world_pos(self.x, self.y) + crew_offset(self.slot)
+    }
+
+    /// True if any fish in the basket is about to break free.
+    pub fn has_thrashing_fish(&self) -> bool {
+        self.basket.fish.iter().any(|f| f.thrash.is_some())
+    }
+}
+
+/// Crew members stack up the tile, alternating left and right.
+pub fn crew_offset(slot: u8) -> Vec2 {
+    match slot {
+        0 => Vec2::ZERO,
+        1 => Vec2::new(-12.0, 15.0),
+        _ => Vec2::new(12.0, 30.0),
+    }
 }
 
 /// How an uncle feels. Dozing and burnt-out uncles don't fish; a click wakes a
@@ -79,18 +104,44 @@ impl UncleMood {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum UncleTrip {
+pub enum UncleState {
     #[default]
     Fishing,
     ToMarket,
     Returning,
 }
 
-/// The Rare Fish Market stall on the map. Uncles walk here to cash out.
-#[derive(Component, Clone, Copy, Debug)]
+/// The 2x2 Rare Fish Market hall. (x, y) is its lower-left tile. Uncles sell
+/// from any of the 12 tiles around it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarketTile {
     pub x: usize,
     pub y: usize,
+}
+
+impl MarketTile {
+    pub fn covers(&self, x: usize, y: usize) -> bool {
+        (self.x..=self.x + 1).contains(&x) && (self.y..=self.y + 1).contains(&y)
+    }
+
+    pub fn min(&self) -> IVec2 {
+        IVec2::new(self.x as i32, self.y as i32)
+    }
+
+    /// World-space center of the hall.
+    pub fn center(&self) -> Vec2 {
+        crate::systems::tilemap::tile_world_pos(self.x, self.y) + Vec2::splat(crate::constants::TILE_SIZE / 2.0)
+    }
+
+    /// The 12 tiles ringing the hall (4x4 minus the 2x2), on or off the map.
+    pub fn drop_offs(&self) -> Vec<IVec2> {
+        let m = self.min();
+        (-1..=2)
+            .flat_map(|dy| (-1..=2).map(move |dx| IVec2::new(dx, dy)))
+            .filter(|d| !(0..=1).contains(&d.x) || !(0..=1).contains(&d.y))
+            .map(|d| m + d)
+            .collect()
+    }
 }
 
 /// An uncle's rod, line and bobber; hidden while they walk.
@@ -265,6 +316,9 @@ pub struct Fish {
     pub synergy: bool,
     /// Seconds since the catch; escape risk climbs with it.
     pub time_alive: f32,
+    /// Seconds left before a thrashing fish breaks free. None while calm.
+    #[serde(default)]
+    pub thrash: Option<f32>,
     pub caught_by_uncle: UncleType,
 }
 
@@ -311,18 +365,59 @@ pub enum LoreTag {
 }
 
 impl Fish {
-    /// Escape chance per second. Starts small and climbs the longer the fish
-    /// sits in the basket, faster for rarer fish: holding for one more rare
-    /// pull is a gamble.
+    /// Escape chance per second: BaseEscape x (1 + seconds held x 0.08), scaled
+    /// by rarity, parts and the uncle's grip. Keeps climbing on the walk to
+    /// market, so holding for one more rare pull is a gamble.
     pub fn calculate_escape_chance(&self) -> f32 {
         use crate::constants::*;
-        let restless = 1.0 + self.time_alive / RESTLESS_RAMP_SECONDS;
-        RESTLESS_BASE
-            * restless
+        ESCAPE_BASE
+            * (1.0 + self.time_alive * ESCAPE_RAMP_PER_SECOND)
             * self.rarity.escape_multiplier()
             * self.parts.escape_multiplier()
             * self.caught_by_uncle.retention_multiplier()
     }
+
+    /// Chance this fish gets loose in the next ESCAPE_ODDS_WINDOW seconds at its
+    /// current rate (the % the tooltips show).
+    pub fn escape_odds(&self, lore_mult: f32) -> f32 {
+        1.0 - (-self.calculate_escape_chance() * lore_mult * crate::constants::ESCAPE_ODDS_WINDOW).exp()
+    }
+
+    /// The non-Standard tag most of its parts share, if any.
+    pub fn primary_tag(&self) -> Option<LoreTag> {
+        let tags: Vec<LoreTag> = self.parts.iter().map(|p| p.tag).filter(|t| *t != LoreTag::Standard).collect();
+        tags.iter().copied().max_by_key(|t| tags.iter().filter(|u| *u == t).count())
+    }
+}
+
+impl LoreTag {
+    pub fn label(&self) -> &'static str {
+        match self {
+            LoreTag::Standard => "Standard",
+            LoreTag::Caspian => "Caspian",
+            LoreTag::FiveG => "5G",
+            LoreTag::UncleBlessed => "Uncle-Blessed",
+            LoreTag::HollowEarth => "Hollow Earth",
+        }
+    }
+}
+
+/// Haul Multiplier for selling these fish together: +15% for each fish after
+/// the first (one fish sells at 1.0x), and +50% when 3+ of them share a lore
+/// tag (returned so the UI can name it).
+pub fn haul_multiplier(fish: &[Fish]) -> (f32, Option<LoreTag>) {
+    use crate::constants::*;
+    let mut best: Option<(LoreTag, usize)> = None;
+    for tag in fish.iter().filter_map(|f| f.primary_tag()) {
+        let n = fish.iter().filter(|f| f.primary_tag() == Some(tag)).count();
+        if best.map_or(true, |(_, m)| n > m) {
+            best = Some((tag, n));
+        }
+    }
+    let combo = best.filter(|(_, n)| *n >= HAUL_TAG_MIN).map(|(t, _)| t);
+    let extra = fish.len().saturating_sub(1) as f32;
+    let mult = 1.0 + HAUL_PER_FISH * extra + if combo.is_some() { HAUL_TAG_BONUS } else { 0.0 };
+    (mult, combo)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
@@ -584,6 +679,12 @@ pub enum TileAction {
     Select(Entity),
     Hire(UncleType),
     DigPond,
+    /// Emergency Sprint to market.
+    Sprint(Entity),
+    /// Lease the next ring of land.
+    LeaseRing,
+    /// Move the market hall so its lower-left tile is here.
+    MoveMarket,
 }
 
 #[derive(Component)]

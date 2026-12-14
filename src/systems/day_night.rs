@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use crate::resources::DayNightCycle;
 use crate::art::palette::{GOLD, GOOD};
 use crate::art::UiAssets;
-use crate::components::{CashOutStatusText, DayNumberText, TimeOfDayIcon, TimeOfDayText, Uncle, UncleTrip};
+use crate::components::{CashOutStatusText, DayNumberText, TimeOfDayIcon, TimeOfDayText, Uncle, UncleState};
 use crate::constants::*;
 
 /// Updates the day/night cycle progression
@@ -55,7 +55,7 @@ pub fn update_day_night_ui(
     }
     if let Ok(mut text) = texts.p2().get_single_mut() {
         // How many uncles are out walking to market or back.
-        let walking = uncles_q.iter().filter(|u| u.trip != UncleTrip::Fishing).count();
+        let walking = uncles_q.iter().filter(|u| u.state != UncleState::Fishing).count();
         let (value, color) = if walking > 0 {
             (format!("{walking} WALKING"), GOLD)
         } else {

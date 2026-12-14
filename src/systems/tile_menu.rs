@@ -3,13 +3,15 @@
 use bevy::prelude::*;
 use crate::art::{palette, UiAssets, WorldArt};
 use crate::components::{
-    BlocksPointer, MarketTile, SelectedUncleMarker, ShrimpPond, TileAction, TileMenuButton, TileMenuRoot, TileType,
-    Uncle, UncleMood, UncleTrip, UncleType,
+    haul_multiplier, BlocksPointer, MarketTile, SelectedUncleMarker, ShrimpPond, TileAction, TileMenuButton, TileMenuRoot, TileType,
+    Uncle, UncleMood, UncleState, UncleType,
 };
 use crate::constants::*;
-use crate::events::{FishDiscardedEvent, HaulDispatchedEvent, ShrimpPondBuiltEvent, TileActionEvent, UncleWokenEvent};
-use crate::resources::{GameState, Pointer, TileGrid, TileMenu};
-use crate::systems::gameplay::{send_to_market, tile_taken, try_dig_pond, try_hire, uncle_at, wake_uncle};
+use crate::events::{FishDiscardedEvent, HaulDispatchedEvent, LandLeasedEvent, ShrimpPondBuiltEvent, TileActionEvent, UncleWokenEvent};
+use crate::resources::{GameState, LandLease, Pointer, TileGrid, TileMenu};
+use crate::systems::gameplay::{
+    crew_slots, market_fits, send_to_market, spawn_market, start_sprint, tile_taken, try_dig_pond, try_hire, uncle_at, wake_uncle,
+};
 
 /// Right-click opens the menu for that tile; Escape, or a left click off the
 /// menu, closes it.
@@ -18,7 +20,26 @@ pub fn tile_menu_input(
     keys: Res<ButtonInput<KeyCode>>,
     pointer: Res<Pointer>,
     mut menu: ResMut<TileMenu>,
+    uncles_q: Query<(Entity, &Uncle)>,
+    mut actions: EventWriter<TileActionEvent>,
 ) {
+    // Right-click on an uncle whose basket is thrashing, or who's already on the
+    // way to market: Emergency Sprint, no menu.
+    if mouse.just_pressed(MouseButton::Right) && !pointer.over_ui {
+        if let (Some(world), Some(tile)) = (pointer.world, pointer.tile) {
+            let uncles: Vec<(Entity, &Uncle)> = uncles_q.iter().collect();
+            if let Some(e) = uncle_at(&uncles, world, tile) {
+                let u = uncles_q.get(e).unwrap().1;
+                let urgent = u.has_thrashing_fish() || (u.state == UncleState::ToMarket && !u.sprinting);
+                if urgent && can_sprint(u) {
+                    actions.send(TileActionEvent { x: tile.x, y: tile.y, action: TileAction::Sprint(e) });
+                    menu.tile = None;
+                    menu.dirty = true;
+                    return;
+                }
+            }
+        }
+    }
     if keys.just_pressed(KeyCode::Escape) && menu.tile.is_some() {
         menu.tile = None;
         menu.dirty = true;
@@ -38,30 +59,67 @@ pub fn tile_menu_input(
     }
 }
 
+/// Whether an Emergency Sprint can start now.
+pub fn can_sprint(u: &Uncle) -> bool {
+    !u.sprinting
+        && !u.basket.fish.is_empty()
+        && !matches!(u.mood, UncleMood::Burnout(_))
+        && u.state != UncleState::Returning
+}
+
+/// L leases the next ring, if there's gold for it.
+pub fn lease_hotkey(keys: Res<ButtonInput<KeyCode>>, mut actions: EventWriter<TileActionEvent>) {
+    if keys.just_pressed(KeyCode::KeyL) {
+        actions.send(TileActionEvent { x: 0, y: 0, action: TileAction::LeaseRing });
+    }
+}
+
 /// One menu entry: label, the price or note on the right, and the action if it's
 /// available (None draws it greyed out).
 struct Entry(String, String, Option<TileAction>);
 
-/// The entries a tile offers right now.
-fn entries_for(
-    tile: UVec2,
-    world: Vec2,
-    grid: &TileGrid,
+/// What the menu needs to know about the world.
+struct MenuCtx<'a> {
+    grid: &'a TileGrid,
+    lease: &'a LandLease,
     gold: u32,
-    uncles: &[(Entity, &Uncle)],
+    uncles: &'a [(Entity, &'a Uncle)],
     taken: bool,
-    is_market: bool,
-    pond: Option<&ShrimpPond>,
-) -> (String, Vec<Entry>) {
-    if let Some(e) = uncle_at(uncles, world, tile) {
-        let uncle = uncles.iter().find(|(id, _)| *id == e).unwrap().1;
-        let fishing = uncle.trip == UncleTrip::Fishing;
+    market: Option<MarketTile>,
+    pond: Option<&'a ShrimpPond>,
+    /// Nobody is walking to or from the market (it can't move under them).
+    road_clear: bool,
+}
+
+/// The entries a tile offers right now.
+fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) {
+    let (x, y) = (tile.x as usize, tile.y as usize);
+    if !ctx.lease.contains(x, y) {
+        let list = match ctx.lease.next_cost() {
+            Some(cost) => vec![Entry(
+                format!("Lease ring {}", ctx.lease.level + 1),
+                format!("{cost}g"),
+                (ctx.gold >= cost).then_some(TileAction::LeaseRing),
+            )],
+            None => vec![],
+        };
+        return ("LOCKED LAND".into(), list);
+    }
+    if let Some(e) = uncle_at(ctx.uncles, world, tile) {
+        let uncle = ctx.uncles.iter().find(|(id, _)| *id == e).unwrap().1;
+        let fishing = uncle.state == UncleState::Fishing;
         let has_fish = !uncle.basket.fish.is_empty();
+        let (haul, _) = haul_multiplier(&uncle.basket.fish);
         let mut list = vec![Entry("Open basket".into(), String::new(), Some(TileAction::Select(e)))];
         list.push(Entry(
             "Send to market".into(),
-            format!("{}g", uncle.basket.total_value()),
-            (fishing && has_fish).then_some(TileAction::SendToMarket(e)),
+            format!("x{haul:.2}"),
+            (fishing && has_fish && !uncle.mood.is_asleep()).then_some(TileAction::SendToMarket(e)),
+        ));
+        list.push(Entry(
+            "Emergency sprint".into(),
+            "2x · burnout".into(),
+            can_sprint(uncle).then_some(TileAction::Sprint(e)),
         ));
         list.push(Entry("Let cheapest fish go".into(), String::new(), has_fish.then_some(TileAction::LetGoCheapest(e))));
         match uncle.mood {
@@ -69,35 +127,63 @@ fn entries_for(
             UncleMood::Burnout(s) => list.push(Entry("Burnt out".into(), format!("{:.0}s", s.ceil()), None)),
             _ => {}
         }
-        return (uncle.uncle_type.name().to_uppercase(), list);
+        // Room for more crew on this tile?
+        let crew = ctx.uncles.iter().filter(|(_, u)| u.x == x && u.y == y).count();
+        if crew < CREW_MAX && fishing {
+            for &u in UncleType::ALL.iter() {
+                list.push(Entry(
+                    format!("Add {} to crew", short(u)),
+                    format!("{}g", u.cost()),
+                    (ctx.gold >= u.cost()).then_some(TileAction::Hire(u)),
+                ));
+            }
+        }
+        return (format!("{} · CREW {crew}/{CREW_MAX}", uncle.uncle_type.name().to_uppercase()), list);
     }
-    if is_market {
+    if ctx.market.is_some_and(|m| m.covers(x, y)) {
         return ("RARE FISH MARKET".into(), vec![Entry("Drag uncles here to sell".into(), String::new(), None)]);
     }
-    if let Some(pond) = pond {
+    if let Some(pond) = ctx.pond {
         return (
             "SHRIMP POND".into(),
             vec![Entry(format!("{} euro shrimp unit(s)", pond.euro_shrimp_units), String::new(), None)],
         );
     }
-    match grid.at(tile.x as i32, tile.y as i32) {
-        Some(TileType::CoastalLand) if !taken => (
-            "COAST".into(),
+    match ctx.grid.at(x as i32, y as i32) {
+        Some(TileType::CoastalLand) if !ctx.taken => (
+            "COAST · CREW 0/3".into(),
             UncleType::ALL
                 .iter()
-                .map(|&u| Entry(format!("Hire {}", u.name()), format!("{}g", u.cost()), (gold >= u.cost()).then_some(TileAction::Hire(u))))
+                .map(|&u| Entry(format!("Hire {}", u.name()), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::Hire(u))))
                 .collect(),
         ),
-        Some(TileType::InlandLand) if !taken => (
-            "STEPPE".into(),
-            vec![Entry(
+        Some(TileType::InlandLand) if !ctx.taken => {
+            let mut list = vec![Entry(
                 "Dig shrimp pond".into(),
                 format!("{SHRIMP_POND_COST}g"),
-                (gold >= SHRIMP_POND_COST).then_some(TileAction::DigPond),
-            )],
-        ),
+                (ctx.gold >= SHRIMP_POND_COST).then_some(TileAction::DigPond),
+            )];
+            let fits = market_fits(&ctx.grid.0, ctx.lease, tile.as_ivec2(), TileType::InlandLand)
+                && !ctx.market.is_some_and(|m| m.min() == tile.as_ivec2());
+            if fits {
+                list.push(Entry(
+                    "Move market here".into(),
+                    format!("{MARKET_MOVE_COST}g"),
+                    (ctx.gold >= MARKET_MOVE_COST && ctx.road_clear).then_some(TileAction::MoveMarket),
+                ));
+            }
+            ("STEPPE".into(), list)
+        }
         Some(TileType::Water) => ("CASPIAN WATER".into(), vec![Entry("Nothing to build on water".into(), String::new(), None)]),
         _ => ("".into(), vec![]),
+    }
+}
+
+fn short(u: UncleType) -> &'static str {
+    match u {
+        UncleType::Mongolian => "Mongolian",
+        UncleType::Somali => "Somali",
+        UncleType::Japanese => "Japanese",
     }
 }
 
@@ -110,6 +196,7 @@ pub fn rebuild_tile_menu(
     pointer: Res<Pointer>,
     grid: Res<TileGrid>,
     game_state: Res<GameState>,
+    lease: Res<LandLease>,
     old: Query<Entity, With<TileMenuRoot>>,
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
@@ -126,10 +213,17 @@ pub fn rebuild_tile_menu(
     let (x, y) = (tile.x as usize, tile.y as usize);
     let world = pointer.world.unwrap_or_else(|| crate::systems::tilemap::tile_world_pos(x, y));
     let uncles: Vec<(Entity, &Uncle)> = uncles_q.iter().collect();
-    let taken = tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
-    let is_market = market_q.iter().any(|m| m.x == x && m.y == y);
-    let pond = ponds_q.iter().find(|p| p.x == x && p.y == y);
-    let (title, entries) = entries_for(tile, world, &grid, game_state.gold, &uncles, taken, is_market, pond);
+    let ctx = MenuCtx {
+        grid: &grid,
+        lease: &lease,
+        gold: game_state.gold,
+        uncles: &uncles,
+        taken: tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y),
+        market: market_q.get_single().ok().copied(),
+        pond: ponds_q.iter().find(|p| p.x == x && p.y == y),
+        road_clear: uncles.iter().all(|(_, u)| u.state == UncleState::Fishing),
+    };
+    let (title, entries) = entries_for(tile, world, &ctx);
     if entries.is_empty() {
         menu.tile = None;
         return;
@@ -137,6 +231,7 @@ pub fn rebuild_tile_menu(
 
     let width = 230.0;
     let height = 34.0 + entries.len() as f32 * 30.0;
+    let width = if entries.len() > 6 { 250.0 } else { width };
     let left = (menu.screen.x + 6.0).min(1400.0 - width - 8.0);
     let top = (menu.screen.y + 6.0).min(900.0 - height - 8.0);
     commands
@@ -232,10 +327,15 @@ pub fn apply_tile_actions(
     selected_q: Query<Entity, With<SelectedUncleMarker>>,
     ponds_q: Query<&ShrimpPond>,
     market_q: Query<&MarketTile>,
-    mut pond_built: EventWriter<ShrimpPondBuiltEvent>,
-    mut dispatched: EventWriter<HaulDispatchedEvent>,
-    mut woken: EventWriter<UncleWokenEvent>,
-    mut discarded: EventWriter<FishDiscardedEvent>,
+    market_entities: Query<(Entity, &MarketTile)>,
+    mut lease: ResMut<LandLease>,
+    (mut pond_built, mut dispatched, mut woken, mut discarded, mut leased): (
+        EventWriter<ShrimpPondBuiltEvent>,
+        EventWriter<HaulDispatchedEvent>,
+        EventWriter<UncleWokenEvent>,
+        EventWriter<FishDiscardedEvent>,
+        EventWriter<LandLeasedEvent>,
+    ),
 ) {
     for ev in actions.read() {
         let (x, y) = (ev.x as usize, ev.y as usize);
@@ -246,16 +346,45 @@ pub fn apply_tile_actions(
                 }
                 commands.entity(e).insert(SelectedUncleMarker);
             }
-            TileAction::SendToMarket(e) => {
-                let Ok(market) = market_q.get_single() else { continue };
-                let market = IVec2::new(market.x as i32, market.y as i32);
+            TileAction::SendToMarket(e) | TileAction::Sprint(e) => {
+                let Ok(&market) = market_q.get_single() else { continue };
                 let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
                 if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
                     let fish_count = uncle.basket.fish.len();
-                    if send_to_market(&mut uncle, &grid, market, &ponds) {
+                    let was_fishing = uncle.state == UncleState::Fishing;
+                    let went = if matches!(ev.action, TileAction::Sprint(_)) {
+                        start_sprint(&mut uncle, &grid, market, &ponds, &lease)
+                    } else {
+                        send_to_market(&mut uncle, &grid, market, &ponds, &lease)
+                    };
+                    if went && was_fishing {
                         dispatched.send(HaulDispatchedEvent { uncle: e, fish_count });
                     }
                 }
+            }
+            TileAction::LeaseRing => {
+                if let Some(cost) = lease.next_cost() {
+                    if game_state.gold >= cost {
+                        game_state.gold -= cost;
+                        lease.level += 1;
+                        leased.send(LandLeasedEvent { level: lease.level, cost });
+                    }
+                }
+            }
+            TileAction::MoveMarket => {
+                let at = IVec2::new(x as i32, y as i32);
+                let busy = uncles_q.iter().any(|(_, u)| u.state != UncleState::Fishing);
+                let hall = MarketTile { x, y };
+                let blocked = ponds_q.iter().any(|p| hall.covers(p.x, p.y))
+                    || uncles_q.iter().any(|(_, u)| hall.covers(u.x, u.y));
+                if busy || blocked || game_state.gold < MARKET_MOVE_COST || !market_fits(&grid.0, &lease, at, TileType::InlandLand) {
+                    continue;
+                }
+                game_state.gold -= MARKET_MOVE_COST;
+                for (e, _) in market_entities.iter() {
+                    commands.entity(e).despawn_recursive();
+                }
+                spawn_market(&mut commands, &world_art, MarketTile { x, y });
             }
             TileAction::LetGoCheapest(e) => {
                 if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
@@ -273,12 +402,12 @@ pub fn apply_tile_actions(
                 }
             }
             TileAction::Hire(uncle_type) => {
-                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
-                let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, taken, uncle_type, x, y);
+                let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
+                let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y);
             }
             TileAction::DigPond => {
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
-                let _ = try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, taken, x, y, &mut pond_built);
+                let _ = try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built);
             }
         }
     }
@@ -287,7 +416,7 @@ pub fn apply_tile_actions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::UncleBasket;
+    use crate::components::{UncleBasket, MarketTile};
 
     fn uncle_at_tile(x: usize, y: usize, mood: UncleMood) -> Uncle {
         Uncle {
@@ -296,32 +425,58 @@ mod tests {
             y,
             fishing_timer: Timer::from_seconds(1.0, TimerMode::Repeating),
             basket: UncleBasket::new(5),
-            trip: UncleTrip::Fishing,
+            state: UncleState::Fishing,
             path: vec![],
             pos: crate::systems::tilemap::tile_world_pos(x, y),
             faces_left: false,
             mood,
+            slot: 0,
+            sprinting: false,
         }
+    }
+
+    fn ctx<'a>(grid: &'a TileGrid, lease: &'a LandLease, gold: u32, uncles: &'a [(Entity, &'a Uncle)], taken: bool) -> MenuCtx<'a> {
+        MenuCtx { grid, lease, gold, uncles, taken, market: None::<MarketTile>, pond: None, road_clear: true }
+    }
+
+    fn full_grid(t: TileType) -> TileGrid {
+        TileGrid(vec![vec![t; TILE_WIDTH]; TILE_HEIGHT])
     }
 
     #[test]
     fn coast_offers_hires_greyed_out_when_poor() {
-        let grid = TileGrid(vec![vec![TileType::CoastalLand, TileType::Water]]);
-        let world = crate::systems::tilemap::tile_world_pos(0, 0);
-        let (title, list) = entries_for(UVec2::ZERO, world, &grid, 100, &[], false, false, None);
-        assert_eq!(title, "COAST");
+        let grid = full_grid(TileType::CoastalLand);
+        let lease = LandLease::default();
+        let (min, _) = lease.bounds();
+        let world = crate::systems::tilemap::tile_world_pos(min.x as usize, min.y as usize);
+        let (title, list) = entries_for(min, world, &ctx(&grid, &lease, 100, &[], false));
+        assert!(title.starts_with("COAST"));
         assert_eq!(list.len(), 3);
         assert_eq!(list[0].2, Some(TileAction::Hire(UncleType::Mongolian)));
         assert_eq!(list[1].2, None, "Somali costs 150");
     }
 
     #[test]
-    fn dozing_uncle_offers_wake_but_empty_basket_cant_go_to_market() {
-        let grid = TileGrid(vec![vec![TileType::CoastalLand, TileType::Water]]);
-        let u = uncle_at_tile(0, 0, UncleMood::Dozing);
+    fn dozing_uncle_offers_wake_and_crew_but_empty_basket_cant_go() {
+        let grid = full_grid(TileType::CoastalLand);
+        let lease = LandLease::default();
+        let (min, _) = lease.bounds();
+        let u = uncle_at_tile(min.x as usize, min.y as usize, UncleMood::Dozing);
         let e = Entity::from_raw(7);
-        let (_, list) = entries_for(UVec2::ZERO, u.pos, &grid, 0, &[(e, &u)], true, false, None);
+        let uncles = [(e, &u)];
+        let (_, list) = entries_for(min, u.pos, &ctx(&grid, &lease, 0, &uncles, true));
         assert!(list.iter().any(|en| en.2 == Some(TileAction::Wake(e))));
         assert!(list.iter().any(|en| en.0 == "Send to market" && en.2.is_none()));
+        assert!(list.iter().any(|en| en.0.starts_with("Add Mongolian")));
+    }
+
+    #[test]
+    fn locked_land_offers_the_next_lease() {
+        let grid = full_grid(TileType::InlandLand);
+        let lease = LandLease::default();
+        let world = crate::systems::tilemap::tile_world_pos(0, 0);
+        let (title, list) = entries_for(UVec2::ZERO, world, &ctx(&grid, &lease, 1000, &[], false));
+        assert_eq!(title, "LOCKED LAND");
+        assert_eq!(list[0].2, Some(TileAction::LeaseRing));
     }
 }

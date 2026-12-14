@@ -1,6 +1,10 @@
-// Tilemap dimensions
-pub const TILE_WIDTH: usize = 16;
-pub const TILE_HEIGHT: usize = 12;
+// Tilemap dimensions: the whole seeded canvas. Only the leased rings are playable.
+pub const TILE_WIDTH: usize = 48;
+pub const TILE_HEIGHT: usize = 32;
+/// Playable area for each lease level, centered: starter basin, then two rings.
+pub const LEASE_RINGS: [(usize, usize); 3] = [(24, 16), (36, 24), (48, 32)];
+/// Gold to lease ring 1 and ring 2.
+pub const LEASE_COSTS: [u32; 3] = [0, 600, 3000];
 /// Board art is 16 px per tile, drawn at 3x.
 pub const PIXEL_SCALE: f32 = 3.0;
 pub const TILE_SIZE: f32 = 16.0 * PIXEL_SCALE;
@@ -22,7 +26,7 @@ pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equival
 /// Walking through water (wading) is this much slower than land.
 pub const WADE_SPEED_MULT: f32 = 0.35;
 /// Path cost of a water tile and of a shrimp pond, against 1.0 for open land.
-pub const WADE_PATH_COST: u32 = 3;
+pub const WADE_PATH_COST: u32 = 4;
 pub const POND_PATH_COST: u32 = 6;
 
 // === Shrimp farms (Shrimp Index V3) ===
@@ -96,12 +100,31 @@ pub const RARE_MIN_POINTS: u32 = 29;
 pub const ELITE_MIN_POINTS: u32 = 45;
 pub const SOVEREIGN_MIN_POINTS: u32 = 60;
 
-// === Fish escape: the longer a fish waits in the basket, the more restless it gets ===
-// Escape chance per second = RESTLESS_BASE x (1 + seconds held / RESTLESS_RAMP_SECONDS)
-// x rarity x parts x uncle retention. Over one 30s cooldown that loses roughly
-// 10% of commons, 20% of uncommons, 35% of rares, 50% of elites, 60% of sovereigns.
-pub const RESTLESS_BASE: f32 = 0.0042;
-pub const RESTLESS_RAMP_SECONDS: f32 = 20.0;
+// === Fish escape: the longer a fish sits in a basket or travels, the more restless it gets ===
+// Escape chance per second = ESCAPE_BASE x (1 + seconds held x 0.08)
+// x rarity x parts x uncle grip. Fresh fish show ~3-12% odds per 10s; over
+// 30s that loses about 10% of commons, 18% of uncommons, 33% of rares and
+// 56% of sovereigns.
+pub const ESCAPE_BASE: f32 = 0.003;
+pub const ESCAPE_RAMP_PER_SECOND: f32 = 0.08;
+/// Odds shown in tooltips are "chance to get loose in the next N seconds".
+pub const ESCAPE_ODDS_WINDOW: f32 = 10.0;
+/// A fish that wins its escape roll thrashes this long first: the window to act.
+pub const THRASH_SECONDS: f32 = 2.5;
+
+// === Haul combos ===
+pub const HAUL_PER_FISH: f32 = 0.15;
+pub const HAUL_TAG_BONUS: f32 = 0.5;
+pub const HAUL_TAG_MIN: usize = 3;
+
+// === Couriers ===
+/// Emergency Sprint: walk speed and the burnout after selling.
+pub const SPRINT_SPEED_MULT: f32 = 2.0;
+pub const BURNOUT_SECONDS: f32 = 15.0;
+/// Uncles per coast tile.
+pub const CREW_MAX: usize = 3;
+/// Moving the market hall to another 2x2 of steppe.
+pub const MARKET_MOVE_COST: u32 = 300;
 
 // Rarity modifiers (rarer fish are stronger and more desperate)
 pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.5;
@@ -121,8 +144,20 @@ pub const SOMALI_COST: u32 = 150;
 pub const JAPANESE_COST: u32 = 300;
 
 // World generation
-pub const WATER_THRESHOLD: f32 = 0.3;
+/// Share of each lease ring that is water (before the central lake).
+pub const WATER_THRESHOLD: f32 = 0.30;
+/// Tiles between value-noise lattice points: bigger means broader lakes.
+pub const NOISE_CELL: usize = 5;
+/// Per-tile wobble on the noise, for ragged shores.
+pub const NOISE_JITTER: f32 = 0.12;
 pub const CENTER_WATER_RADIUS: f32 = 3.0;
+
+// === Camera ===
+/// Zoom steps (orthographic scale). Each keeps art pixels whole: 1.5 shows the
+/// starter basin, 3.0 the whole canvas.
+pub const ZOOM_STEPS: [f32; 4] = [0.75, 1.0, 1.5, 3.0];
+pub const DEFAULT_ZOOM_STEP: usize = 2;
+pub const CAMERA_PAN_SPEED: f32 = 700.0;
 
 // === Uncle moods (Sprint 1) ===
 /// At night each fishing uncle nods off with this chance per second.

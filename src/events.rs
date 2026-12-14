@@ -144,6 +144,13 @@ pub struct TileActionEvent {
     pub action: crate::components::TileAction,
 }
 
+/// A new ring of land was leased.
+#[derive(Event, Clone, Debug)]
+pub struct LandLeasedEvent {
+    pub level: usize,
+    pub cost: u32,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -166,6 +173,7 @@ impl Plugin for GameEventsPlugin {
             .add_event::<UncleWokenEvent>()
             .add_event::<UncleDozedEvent>()
             .add_event::<HaulDispatchedEvent>()
-            .add_event::<TileActionEvent>();
+            .add_event::<TileActionEvent>()
+            .add_event::<LandLeasedEvent>();
     }
 }
