@@ -11,7 +11,7 @@ use crate::art::{palette, UiAssets, WorldArt};
 use crate::components::FloatText;
 use crate::events::CashOutEvent;
 use super::placement::UNCLE_DRAW_LIFT;
-use crate::resources::{GameState, LandLease, LoreEventDirector, TileGrid};
+use crate::resources::{GameState, LandLease, LoreEventDirector, Roads, TileGrid};
 use crate::systems::tilemap::{tile_world_pos, world_to_tile};
 
 /// Places the hall whenever a map is rolled (start, New World, load).
@@ -79,16 +79,26 @@ pub fn choose_market_site(tiles: &[Vec<TileType>], lease: &LandLease) -> IVec2 {
         .unwrap_or(center.round().as_ivec2())
 }
 
-/// What a step onto a tile costs: land 1, wading WADE_PATH_COST, ponds
-/// POND_PATH_COST. None for tiles nobody can walk on.
+/// What a step onto a tile costs: roads ROAD_PATH_COST, land LAND_PATH_COST,
+/// wading WADE_PATH_COST, ponds POND_PATH_COST. None for tiles that can't be
+/// walked on.
 pub type StepCost<'a> = dyn Fn(IVec2) -> Option<u32> + 'a;
 
-/// Walking costs for uncles: leased land and water, not the hall itself.
+/// Who is moving: uncles wade if they must; horses keep to land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mover {
+    Walker,
+    Horse,
+}
+
+/// Step costs over leased land and water, never through the hall itself.
 pub fn walk_cost<'a>(
     tiles: &'a [Vec<TileType>],
     ponds: &'a [IVec2],
+    roads: &'a std::collections::HashSet<IVec2>,
     lease: &'a LandLease,
     market: Option<MarketTile>,
+    mover: Mover,
 ) -> impl Fn(IVec2) -> Option<u32> + 'a {
     move |p: IVec2| {
         if p.x < 0 || p.y < 0 || !lease.contains(p.x as usize, p.y as usize) {
@@ -98,12 +108,18 @@ pub fn walk_cost<'a>(
             return None;
         }
         let tile = *tiles.get(p.y as usize)?.get(p.x as usize)?;
+        let wet = ponds.contains(&p) || tile == TileType::Water;
+        if wet && mover == Mover::Horse {
+            return None;
+        }
         Some(if ponds.contains(&p) {
             POND_PATH_COST
         } else if tile == TileType::Water {
             WADE_PATH_COST
+        } else if roads.contains(&p) {
+            ROAD_PATH_COST
         } else {
-            1
+            LAND_PATH_COST
         })
     }
 }
@@ -118,7 +134,10 @@ pub fn find_path(cost: &StepCost, from: IVec2, goals: &[IVec2]) -> Option<Vec<IV
     if goals.contains(&from) {
         return Some(vec![]);
     }
-    let h = |p: IVec2| goals.iter().map(|g| (g.x - p.x).unsigned_abs() + (g.y - p.y).unsigned_abs()).min().unwrap_or(0);
+    // Manhattan distance at the cheapest step cost keeps A* exact.
+    let h = |p: IVec2| {
+        ROAD_PATH_COST * goals.iter().map(|g| (g.x - p.x).unsigned_abs() + (g.y - p.y).unsigned_abs()).min().unwrap_or(0)
+    };
     let mut g_score: std::collections::HashMap<IVec2, u32> = std::collections::HashMap::new();
     let mut prev: std::collections::HashMap<IVec2, IVec2> = std::collections::HashMap::new();
     let mut open = BinaryHeap::new();
@@ -163,12 +182,13 @@ pub fn send_to_market(
     grid: &TileGrid,
     market: MarketTile,
     ponds: &[IVec2],
+    roads: &Roads,
     lease: &LandLease,
 ) -> bool {
-    if uncle.state != UncleState::Fishing || uncle.basket.fish.is_empty() || uncle.mood.is_asleep() {
+    if uncle.state != UncleState::Fishing || uncle.basket.fish.is_empty() || uncle.mood.is_asleep() || uncle.awaiting_courier {
         return false;
     }
-    let cost = walk_cost(&grid.0, ponds, lease, Some(market));
+    let cost = walk_cost(&grid.0, ponds, &roads.0, lease, Some(market), Mover::Walker);
     let Some(path) = find_path(&cost, IVec2::new(uncle.x as i32, uncle.y as i32), &market.drop_offs()) else {
         return false;
     };
@@ -179,7 +199,14 @@ pub fn send_to_market(
 
 /// Emergency Sprint: calms every thrashing fish and runs for the market at 2x.
 /// Burnout follows the sale. False if there's nothing to save or they can't go.
-pub fn start_sprint(uncle: &mut Uncle, grid: &TileGrid, market: MarketTile, ponds: &[IVec2], lease: &LandLease) -> bool {
+pub fn start_sprint(
+    uncle: &mut Uncle,
+    grid: &TileGrid,
+    market: MarketTile,
+    ponds: &[IVec2],
+    roads: &Roads,
+    lease: &LandLease,
+) -> bool {
     if uncle.sprinting || uncle.basket.fish.is_empty() || matches!(uncle.mood, UncleMood::Burnout(_)) {
         return false;
     }
@@ -189,7 +216,7 @@ pub fn start_sprint(uncle: &mut Uncle, grid: &TileGrid, market: MarketTile, pond
             if uncle.mood == UncleMood::Dozing {
                 uncle.mood = UncleMood::Awake;
             }
-            if !send_to_market(uncle, grid, market, ponds, lease) {
+            if !send_to_market(uncle, grid, market, ponds, roads, lease) {
                 return false;
             }
         }
@@ -202,7 +229,11 @@ pub fn start_sprint(uncle: &mut Uncle, grid: &TileGrid, market: MarketTile, pond
     true
 }
 
-fn is_water(grid: &TileGrid, world: Vec2) -> bool {
+pub(crate) fn on_road(grid: &TileGrid, roads: &Roads, world: Vec2) -> bool {
+    world_to_tile(world, grid).is_some_and(|t| roads.0.contains(&t.as_ivec2()))
+}
+
+pub(crate) fn is_water(grid: &TileGrid, world: Vec2) -> bool {
     world_to_tile(world, grid).is_some_and(|t| grid.at(t.x as i32, t.y as i32) == Some(TileType::Water))
 }
 
@@ -221,6 +252,7 @@ pub fn uncle_trip_system(
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
     lease: Res<LandLease>,
+    roads: Res<Roads>,
     director: Res<LoreEventDirector>,
     mut game_state: ResMut<GameState>,
     time: Res<Time>,
@@ -232,7 +264,7 @@ pub fn uncle_trip_system(
             continue;
         }
         let sprint = if uncle.sprinting { SPRINT_SPEED_MULT } else { 1.0 };
-        let speed = uncle.uncle_type.walk_speed() * uncle.mood.speed_mult() * sprint * TILE_SIZE;
+        let speed = uncle.walk_speed() * uncle.mood.speed_mult() * sprint * TILE_SIZE;
         let mut budget = time.delta_seconds();
         while budget > 0.0 {
             let goal = match uncle.path.first() {
@@ -242,7 +274,8 @@ pub fn uncle_trip_system(
                 None => break,
             };
             let wading = is_water(&grid, uncle.pos) || is_water(&grid, goal);
-            let v = speed * if wading { WADE_SPEED_MULT } else { 1.0 };
+            let paved = on_road(&grid, &roads, uncle.pos) && on_road(&grid, &roads, goal);
+            let v = speed * if wading { WADE_SPEED_MULT } else if paved { ROAD_WALK_SPEED_MULT } else { 1.0 };
             let to_go = goal - uncle.pos;
             let reach = v * budget;
             if to_go.length() <= reach {
@@ -296,7 +329,7 @@ pub fn uncle_trip_system(
                 let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
                 let home = IVec2::new(uncle.x as i32, uncle.y as i32);
                 let here = world_to_tile(uncle.pos, &grid).map_or(home, |t| t.as_ivec2());
-                let cost = walk_cost(&grid.0, &ponds, &lease, market);
+                let cost = walk_cost(&grid.0, &ponds, &roads.0, &lease, market, Mover::Walker);
                 uncle.path = find_path(&cost, here, &[home]).unwrap_or_else(|| vec![home]);
                 uncle.state = UncleState::Returning;
             }
@@ -358,9 +391,10 @@ mod tests {
     fn walks_around_water_when_land_is_close_enough() {
         let g = grid(&["c~~c", "cccc"]);
         let lease = all();
-        let cost = walk_cost(&g, &[], &lease, None);
+        let roads = Default::default();
+        let cost = walk_cost(&g, &[], &roads, &lease, None, Mover::Walker);
         let path = find_path(&cost, IVec2::new(0, 0), &[IVec2::new(3, 0)]).unwrap();
-        // Around the bottom (5 land steps) beats wading two water tiles (4+4+1).
+        // Around the bottom (5 land steps) beats wading two water tiles.
         assert_eq!(path, vec![IVec2::new(0, 1), IVec2::new(1, 1), IVec2::new(2, 1), IVec2::new(3, 1), IVec2::new(3, 0)]);
     }
 
@@ -368,8 +402,12 @@ mod tests {
     fn wades_when_there_is_no_land_route() {
         let g = grid(&["c~c"]);
         let lease = all();
-        let cost = walk_cost(&g, &[], &lease, None);
+        let roads = Default::default();
+        let cost = walk_cost(&g, &[], &roads, &lease, None, Mover::Walker);
         assert_eq!(find_path(&cost, IVec2::new(0, 0), &[IVec2::new(2, 0)]), Some(vec![IVec2::new(1, 0), IVec2::new(2, 0)]));
+        // Horses never wade.
+        let horse = walk_cost(&g, &[], &roads, &lease, None, Mover::Horse);
+        assert_eq!(find_path(&horse, IVec2::new(0, 0), &[IVec2::new(2, 0)]), None);
     }
 
     #[test]
@@ -378,7 +416,8 @@ mod tests {
         let lease = all();
         let market = MarketTile { x: 2, y: 1 };
         assert_eq!(market.drop_offs().len(), 12);
-        let cost = walk_cost(&g, &[], &lease, Some(market));
+        let roads = Default::default();
+        let cost = walk_cost(&g, &[], &roads, &lease, Some(market), Mover::Walker);
         let path = find_path(&cost, IVec2::new(5, 4), &market.drop_offs()).unwrap();
         assert!(path.iter().all(|p| !market.covers(p.x as usize, p.y as usize)));
         assert!(market.drop_offs().contains(path.last().unwrap()));
@@ -390,10 +429,23 @@ mod tests {
         // Default lease on the full canvas: (0, 0) is outside the starter basin.
         let g = vec![vec![InlandLand; TILE_WIDTH]; TILE_HEIGHT];
         let lease = LandLease::default();
-        let cost = walk_cost(&g, &[], &lease, None);
+        let roads = Default::default();
+        let cost = walk_cost(&g, &[], &roads, &lease, None, Mover::Walker);
         assert_eq!(cost(IVec2::new(0, 0)), None);
         let (min, _) = lease.bounds();
         assert_eq!(find_path(&cost, min.as_ivec2(), &[IVec2::new(0, 0)]), None);
+    }
+
+    #[test]
+    fn paths_bend_onto_roads() {
+        // Along the top row: 6 plain steps (24). Down onto the road below,
+        // along it and back up: 2 + 6x2 + 4 = 18, so the road wins.
+        let g = grid(&["iiiiiii", "iiiiiii"]);
+        let lease = all();
+        let roads: std::collections::HashSet<IVec2> = (0..7).map(|x| IVec2::new(x, 1)).collect();
+        let cost = walk_cost(&g, &[], &roads, &lease, None, Mover::Horse);
+        let path = find_path(&cost, IVec2::new(0, 0), &[IVec2::new(6, 0)]).unwrap();
+        assert_eq!(path.iter().filter(|p| p.y == 1).count(), 7, "rides the road: {path:?}");
     }
 
     #[test]

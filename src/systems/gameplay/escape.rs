@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use rand::Rng;
-use crate::components::Uncle;
+use rand_chacha::ChaCha8Rng;
+use crate::components::{Fish, Uncle};
 use crate::constants::*;
 use crate::events::FishEscapedEvent;
 use crate::resources::{LoreEventDirector, WorldSeed};
@@ -18,34 +19,36 @@ pub fn fish_escape_system(
 ) {
     let rng = &mut world_seed.rng;
     let delta = time.delta_seconds();
-
     for (entity, mut uncle) in uncles_q.iter_mut() {
-        let holding_tight = uncle.sprinting;
+        let tight = uncle.sprinting;
         let calm = uncle.basket.anchor_calm();
-        let mut escaped_indices = Vec::new();
-
-        for (i, fish) in uncle.basket.fish.iter_mut().enumerate() {
-            fish.time_alive += delta;
-            if holding_tight {
-                continue;
-            }
-            match fish.thrash {
-                Some(left) if left <= delta => escaped_indices.push(i),
-                Some(left) => fish.thrash = Some(left - delta),
-                None => {
-                    let chance = fish.calculate_escape_chance() * director.escape_mult() * calm * delta;
-                    if rng.gen::<f32>() < chance {
-                        fish.thrash = Some(THRASH_SECONDS);
-                    }
-                }
-            }
-        }
-
-        for &i in escaped_indices.iter().rev() {
-            let fish = uncle.basket.fish.remove(i);
+        for fish in roll_escapes(&mut uncle.basket.fish, rng, director.escape_mult() * calm, tight, delta) {
             escaped_events.send(FishEscapedEvent { uncle: entity, fish });
         }
     }
+}
+
+/// One frame of escape for a basket (an uncle's or a courier's cargo). Every
+/// fish ages; unless held tight, calm fish roll to start thrashing and
+/// thrashing fish count down and break free. Returns the escapees.
+pub fn roll_escapes(fish: &mut Vec<Fish>, rng: &mut ChaCha8Rng, mult: f32, held_tight: bool, delta: f32) -> Vec<Fish> {
+    let mut escaped_indices = Vec::new();
+    for (i, f) in fish.iter_mut().enumerate() {
+        f.time_alive += delta;
+        if held_tight {
+            continue;
+        }
+        match f.thrash {
+            Some(left) if left <= delta => escaped_indices.push(i),
+            Some(left) => f.thrash = Some(left - delta),
+            None => {
+                if rng.gen::<f32>() < f.calculate_escape_chance() * mult * delta {
+                    f.thrash = Some(THRASH_SECONDS);
+                }
+            }
+        }
+    }
+    escaped_indices.iter().rev().map(|&i| fish.remove(i)).collect()
 }
 
 #[cfg(test)]

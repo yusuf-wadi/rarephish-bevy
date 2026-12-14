@@ -9,7 +9,7 @@ use crate::components::{
 };
 use crate::constants::*;
 use crate::events::{HaulDispatchedEvent, UncleWokenEvent};
-use crate::resources::{LoreEventDirector, Pointer, TileGrid, UncleDrag};
+use crate::resources::{BuildSelection, LoreEventDirector, Pointer, TileGrid, UncleDrag};
 use crate::systems::tilemap::world_to_tile;
 use super::market::send_to_market;
 use super::placement::{point_in_square, uncle_at, wake_uncle};
@@ -52,6 +52,7 @@ pub fn drag_dispatch_system(
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
     lease: Res<crate::resources::LandLease>,
+    roads: Res<crate::resources::Roads>,
     mut gizmos: Gizmos,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
     mut woken: EventWriter<UncleWokenEvent>,
@@ -101,7 +102,7 @@ pub fn drag_dispatch_system(
     let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
     if let Ok((e, mut uncle)) = uncles_q.get_mut(dragged) {
         let fish_count = uncle.basket.fish.len();
-        if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
+        if send_to_market(&mut uncle, &grid, market, &ponds, &roads, &lease) {
             dispatched.send(HaulDispatchedEvent { uncle: e, fish_count });
         }
     }
@@ -154,6 +155,7 @@ pub fn update_hover_tooltip(
     grid: Res<TileGrid>,
     director: Res<LoreEventDirector>,
     lease: Res<crate::resources::LandLease>,
+    selected: Res<crate::resources::SelectedBuild>,
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
     market_q: Query<&MarketTile>,
@@ -168,11 +170,17 @@ pub fn update_hover_tooltip(
     };
     let (x, y) = (tile.x as usize, tile.y as usize);
     let mut lines: Vec<Line> = Vec::new();
+    match selected.0 {
+        BuildSelection::Road => lines.push(Line(format!("PAVING ROADS · {ROAD_COST}g a tile · hold and sweep"), palette::GOLD, false)),
+        BuildSelection::Stable => lines.push(Line(format!("PLACING A 5G HORSE STABLE · {HORSE_STABLE_COST}g"), palette::GOLD, false)),
+        _ => {}
+    }
 
     if let Some(e) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile) {
         let (_, uncle) = uncles_q.get(e).unwrap();
         lines.push(Line(uncle.uncle_type.name().to_uppercase(), palette::GOLD, true));
         let doing = match uncle.state {
+            UncleState::Fishing if uncle.awaiting_courier => "5G HORSE ON THE WAY".to_string(),
             UncleState::Fishing => uncle.mood.label(),
             UncleState::ToMarket if uncle.sprinting => format!("EMERGENCY SPRINT · {} tiles", uncle.path.len()),
             UncleState::ToMarket => format!("WALKING TO MARKET · {} tiles", uncle.path.len()),

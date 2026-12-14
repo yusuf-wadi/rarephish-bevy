@@ -10,9 +10,11 @@
 //! - `market`: the Rare Fish Market stall, pathfinding and the walk to sell
 //! - `mood`: dozing at night, burnout, and the Hustle Surge a click buys
 //! - `pointer`: cursor tracking, hover tooltips, drag-to-market
+//! - `couriers`: 5G Horse stables and couriers, Steppe Roads
 //! - `economy`: sending uncles to market, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
+pub mod couriers;
 pub mod economy;
 pub mod events_director;
 pub mod escape;
@@ -26,6 +28,7 @@ pub mod pointer;
 pub mod raiders;
 pub mod shrimp;
 
+pub use couriers::*;
 pub use economy::*;
 pub use events_director::*;
 pub use escape::*;

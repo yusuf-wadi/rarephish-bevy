@@ -295,7 +295,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         spawn_shrimp_market(side, ui);
 
         side.spawn(text(
-            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nRight-click a thrashing basket to sprint.\nWheel zoom · arrows pan · L lease land.",
+            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nRight-click a thrashing basket to sprint.\nWheel zoom · arrows pan · L lease land.\n6 paint roads (15g) · 7 horse stable (400g).",
             &ui.body,
             10.0,
             TEXT_MUTED,

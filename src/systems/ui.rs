@@ -305,6 +305,12 @@ pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<S
     if keyboard.just_pressed(KeyCode::Digit5) {
         selected.0 = BuildSelection::ShrimpPond;
     }
+    if keyboard.just_pressed(KeyCode::Digit6) {
+        selected.0 = BuildSelection::Road;
+    }
+    if keyboard.just_pressed(KeyCode::Digit7) {
+        selected.0 = BuildSelection::Stable;
+    }
 }
 
 fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -> (Color, Color) {

@@ -38,6 +38,7 @@ pub(crate) fn spawn_uncle(
     facing: IVec2,
     basket: Vec<Fish>,
     slot: u8,
+    boots: u8,
 ) {
     let mut uncle = Uncle {
         uncle_type,
@@ -55,6 +56,8 @@ pub(crate) fn spawn_uncle(
         mood: Default::default(),
         slot,
         sprinting: false,
+        boots,
+        awaiting_courier: false,
     };
     uncle.basket.fish = basket;
     let start = uncle.pos;
@@ -215,7 +218,7 @@ pub(crate) fn try_hire(
     }
     let facing = choose_facing(x, y, |x, y| grid.at(x, y) == Some(TileType::Water));
     game_state.gold -= cost;
-    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot);
+    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot, 0);
     Ok(())
 }
 
@@ -249,17 +252,50 @@ pub(crate) fn try_dig_pond(
     Ok(())
 }
 
+/// Builds a 5G Horse stable (with its horse) on steppe tile (x, y).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_build_stable(
+    commands: &mut Commands,
+    ui: &UiAssets,
+    world_art: &WorldArt,
+    game_state: &mut GameState,
+    grid: &TileGrid,
+    lease: &LandLease,
+    occupied: bool,
+    x: usize,
+    y: usize,
+) -> Result<(), BuildRefused> {
+    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
+        return Err(BuildRefused::WrongTerrain);
+    }
+    if !lease.contains(x, y) {
+        return Err(BuildRefused::Locked);
+    }
+    if occupied {
+        return Err(BuildRefused::Occupied);
+    }
+    if game_state.gold < HORSE_STABLE_COST {
+        return Err(BuildRefused::TooPoor);
+    }
+    game_state.gold -= HORSE_STABLE_COST;
+    super::couriers::spawn_stable(commands, world_art, ui, x, y);
+    Ok(())
+}
+
 /// True if an uncle fishes from, a pond sits on, or the market stands on (x, y).
 pub(crate) fn tile_taken(
     uncles: impl Iterator<Item = (usize, usize)>,
     ponds: &Query<&ShrimpPond>,
     market: &Query<&MarketTile>,
+    (stables, roads): (&Query<&super::couriers::Stable>, &crate::resources::Roads),
     x: usize,
     y: usize,
 ) -> bool {
     uncles.into_iter().any(|p| p == (x, y))
         || ponds.iter().any(|p| p.x == x && p.y == y)
         || market.iter().any(|m| m.covers(x, y))
+        || stables.iter().any(|s| s.x == x && s.y == y)
+        || roads.0.contains(&IVec2::new(x as i32, y as i32))
 }
 
 /// Crew slots taken on coast tile (x, y).
@@ -291,7 +327,12 @@ pub fn handle_board_click(
         EventWriter<UncleWokenEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
-    (market_q, lease): (Query<&MarketTile>, Res<LandLease>),
+    (market_q, lease, stables_q, roads): (
+        Query<&MarketTile>,
+        Res<LandLease>,
+        Query<&super::couriers::Stable>,
+        Res<crate::resources::Roads>,
+    ),
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) || pointer.over_ui || menu.tile.is_some() {
         return;
@@ -326,7 +367,7 @@ pub fn handle_board_click(
     }
 
     let (x, y) = (tile.x as usize, tile.y as usize);
-    let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
+    let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
     // Wrong terrain, locked land or not enough gold: the click just does nothing.
     let _ = match selected_build.0 {
         BuildSelection::ShrimpPond => {
@@ -336,6 +377,9 @@ pub fn handle_board_click(
             let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
             try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y)
         }
+        BuildSelection::Stable => try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y),
+        // Roads are painted by `paint_roads` while the button is held.
+        BuildSelection::Road => Ok(()),
     };
 }
 

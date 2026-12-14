@@ -25,9 +25,11 @@ pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equival
 /// Cash-outs happen at the market: uncles walk there and back.
 /// Walking through water (wading) is this much slower than land.
 pub const WADE_SPEED_MULT: f32 = 0.35;
-/// Path cost of a water tile and of a shrimp pond, against 1.0 for open land.
-pub const WADE_PATH_COST: u32 = 4;
-pub const POND_PATH_COST: u32 = 6;
+/// A* step costs. Roads are cheapest so paths bend onto them.
+pub const ROAD_PATH_COST: u32 = 2;
+pub const LAND_PATH_COST: u32 = 4;
+pub const WADE_PATH_COST: u32 = 16;
+pub const POND_PATH_COST: u32 = 24;
 
 // === Shrimp farms (Shrimp Index V3) ===
 pub const SHRIMP_POND_COST: u32 = 200;
@@ -175,3 +177,15 @@ pub const DRAG_THRESHOLD_PX: f32 = 12.0;
 /// Lines in the bottom-right catch feed, and how long each stays.
 pub const FEED_LINES: usize = 6;
 pub const FEED_SECONDS: f32 = 9.0;
+
+// === Couriers, roads and boots (Sprint 4) ===
+/// A 5G Horse runs this many times an uncle's base walking speed, on land only.
+pub const HORSE_SPEED_TILES: f32 = 6.0;
+pub const HORSE_STABLE_COST: u32 = 400;
+/// Paved Steppe Roads: price per tile and the speed they give.
+pub const ROAD_COST: u32 = 15;
+pub const ROAD_HORSE_SPEED_MULT: f32 = 1.5;
+pub const ROAD_WALK_SPEED_MULT: f32 = 1.25;
+/// Mongolian Fishing Boots: price of each level and the walking speed each adds.
+pub const BOOTS_COSTS: [u32; 3] = [80, 200, 450];
+pub const BOOTS_SPEED_STEP: f32 = 0.25;
