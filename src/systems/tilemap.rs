@@ -1,20 +1,15 @@
 use bevy::prelude::*;
 use rand::Rng;
-use crate::components::{Tile, TileType};
+use crate::art::palette::{color, WOOD};
+use crate::art::terrain;
+use crate::components::{DayTint, Tile, TileType, Uncle, WorldBoard};
 use crate::constants::*;
-use crate::resources::WorldSeed;
+use crate::resources::{DayNightCycle, WorldSeed};
 
-use crate::art::palette::{color, GRASS, SHALLOW, STEPPE, WOOD};
-
-const WATER_COLOR: Color = color(SHALLOW[0]);
-/// Sage grass: where uncles can stand and fish.
-const COASTAL_LAND_COLOR: Color = color(GRASS[2]);
-/// Terracotta steppe: interior plots, reserved for future buildings.
-const INLAND_LAND_COLOR: Color = color(STEPPE[2]);
 /// Wooden board frame around the map.
 const FRAME_OUTER: Color = color(WOOD[1]);
 const FRAME_INNER: Color = color(WOOD[0]);
-const FRAME_WIDTH: f32 = 10.0;
+const FRAME_WIDTH: f32 = 12.0;
 
 /// 8-neighbour offsets used for coast detection.
 const NEIGHBOURS: [(i32, i32); 8] = [
@@ -22,14 +17,6 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, 0),           (1, 0),
     (-1, 1),  (0, 1),  (1, 1),
 ];
-
-pub fn tile_color(tile_type: TileType) -> Color {
-    match tile_type {
-        TileType::Water => WATER_COLOR,
-        TileType::CoastalLand => COASTAL_LAND_COLOR,
-        TileType::InlandLand => INLAND_LAND_COLOR,
-    }
-}
 
 /// First pass: decide Water vs land for every tile, row by row.
 /// The RNG is drawn once per tile in the same order as before, so a given seed
@@ -82,45 +69,124 @@ pub fn classify_tiles(is_water: &[Vec<bool>]) -> Vec<Vec<TileType>> {
         .collect()
 }
 
+/// World-space center of the board (tiles are centered on whole multiples of TILE_SIZE).
+pub fn board_center() -> Vec2 {
+    Vec2::splat(-TILE_SIZE / 2.0)
+}
+
+pub fn board_size() -> Vec2 {
+    Vec2::new(TILE_WIDTH as f32, TILE_HEIGHT as f32) * TILE_SIZE
+}
+
+pub fn tile_world_pos(x: usize, y: usize) -> Vec2 {
+    Vec2::new(
+        (x as f32 - TILE_WIDTH as f32 / 2.0) * TILE_SIZE,
+        (y as f32 - TILE_HEIGHT as f32 / 2.0) * TILE_SIZE,
+    )
+}
+
+fn spawn_world(commands: &mut Commands, world_seed: &mut WorldSeed, images: &mut Assets<Image>) {
+    let tile_types = classify_tiles(&roll_water_grid(world_seed));
+    let center = board_center();
+
+    // Logic tiles: invisible, used for placement and adjacency.
+    for (y, row) in tile_types.iter().enumerate() {
+        for (x, &tile_type) in row.iter().enumerate() {
+            let pos = tile_world_pos(x, y);
+            commands.spawn((
+                SpatialBundle::from_transform(Transform::from_xyz(pos.x, pos.y, 0.0)),
+                Tile { x, y, tile_type },
+            ));
+        }
+    }
+
+    // The painted board: one texture, drawn at PIXEL_SCALE.
+    let board = images.add(terrain::render_board(&tile_types, world_seed.seed).into_image());
+    commands.spawn((
+        SpriteBundle {
+            texture: board,
+            sprite: Sprite { custom_size: Some(board_size()), ..default() },
+            transform: Transform::from_xyz(center.x, center.y, 0.0),
+            ..default()
+        },
+        WorldBoard,
+    ));
+
+    // Wooden frame behind the board, like a game board on a table.
+    for (pad, color, z) in [(FRAME_WIDTH, FRAME_OUTER, -0.06), (3.0, FRAME_INNER, -0.03)] {
+        commands.spawn((
+            SpriteBundle {
+                sprite: Sprite { color, custom_size: Some(board_size() + Vec2::splat(pad * 2.0)), ..default() },
+                transform: Transform::from_xyz(center.x, center.y, z),
+                ..default()
+            },
+            WorldBoard,
+        ));
+    }
+}
+
 pub fn generate_tilemap(
     mut commands: Commands,
     mut world_seed: ResMut<WorldSeed>,
+    mut images: ResMut<Assets<Image>>,
 ) {
-    let tile_types = classify_tiles(&roll_water_grid(&mut world_seed));
+    spawn_world(&mut commands, &mut world_seed, &mut images);
 
-    // Wooden frame behind the board, like a game board on a table.
-    let board = Vec2::new(TILE_WIDTH as f32, TILE_HEIGHT as f32) * TILE_SIZE;
-    let center = Vec2::splat(-TILE_SIZE / 2.0);
-    for (pad, color, z) in [(FRAME_WIDTH, FRAME_OUTER, -0.06), (3.0, FRAME_INNER, -0.03)] {
-        commands.spawn(SpriteBundle {
-            sprite: Sprite { color, custom_size: Some(board + Vec2::splat(pad * 2.0)), ..default() },
-            transform: Transform::from_xyz(center.x, center.y, z),
+    // Day/night wash over the board (above uncles, below the UI).
+    let center = board_center();
+    commands.spawn((
+        SpriteBundle {
+            sprite: Sprite { color: Color::NONE, custom_size: Some(board_size()), ..default() },
+            transform: Transform::from_xyz(center.x, center.y, 8.0),
             ..default()
-        });
+        },
+        DayTint,
+    ));
+}
+
+/// New World despawns the map; this paints a fresh one from the new seed.
+pub fn regenerate_world_if_empty(
+    mut commands: Commands,
+    tiles_q: Query<(), With<Tile>>,
+    old_board: Query<Entity, With<WorldBoard>>,
+    uncles_q: Query<(), With<Uncle>>,
+    mut world_seed: ResMut<WorldSeed>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    if !tiles_q.is_empty() || !uncles_q.is_empty() {
+        return;
     }
+    for e in old_board.iter() {
+        commands.entity(e).despawn_recursive();
+    }
+    spawn_world(&mut commands, &mut world_seed, &mut images);
+}
 
-    for (y, row) in tile_types.iter().enumerate() {
-        for (x, &tile_type) in row.iter().enumerate() {
-            let world_x = (x as f32 - (TILE_WIDTH as f32 / 2.0)) * TILE_SIZE;
-            let world_y = (y as f32 - (TILE_HEIGHT as f32 / 2.0)) * TILE_SIZE;
+/// Indigo at night, a warm wash at dawn and dusk, clear by day.
+pub fn day_tint_color(day_progress: f32) -> Color {
+    let t = day_progress.rem_euclid(1.0);
+    let bump = |c: f32| (-((t - c) / 0.05).powi(2)).exp();
+    let warm = bump(DAY_START_TIME) + bump(NIGHT_START_TIME);
+    let edge = 0.06;
+    let night = if t < DAY_START_TIME - edge || t > NIGHT_START_TIME + edge {
+        1.0
+    } else if t < DAY_START_TIME + edge {
+        1.0 - (t - (DAY_START_TIME - edge)) / (2.0 * edge)
+    } else if t > NIGHT_START_TIME - edge {
+        (t - (NIGHT_START_TIME - edge)) / (2.0 * edge)
+    } else {
+        0.0
+    };
+    let night_rgb = Vec3::new(0.10, 0.12, 0.32);
+    let warm_rgb = Vec3::new(0.88, 0.45, 0.25);
+    let mix = warm / (warm + night + 1e-4);
+    let rgb = night_rgb.lerp(warm_rgb, mix);
+    Color::srgba(rgb.x, rgb.y, rgb.z, (0.38 * night + 0.16 * warm).min(0.45))
+}
 
-            commands.spawn((
-                SpriteBundle {
-                    sprite: Sprite {
-                        color: tile_color(tile_type),
-                        custom_size: Some(Vec2::new(TILE_SIZE - 1.0, TILE_SIZE - 1.0)),
-                        ..default()
-                    },
-                    transform: Transform::from_xyz(world_x, world_y, 0.0),
-                    ..default()
-                },
-                Tile {
-                    x,
-                    y,
-                    tile_type,
-                },
-            ));
-        }
+pub fn update_day_tint(cycle: Res<DayNightCycle>, mut tint_q: Query<&mut Sprite, With<DayTint>>) {
+    for mut sprite in tint_q.iter_mut() {
+        sprite.color = day_tint_color(cycle.day_progress);
     }
 }
 
@@ -153,6 +219,12 @@ mod tests {
         let grid = vec![vec![false; 3]; 3];
         let t = classify_tiles(&grid);
         assert!(t.iter().flatten().all(|&tt| tt == TileType::InlandLand));
+    }
+
+    #[test]
+    fn day_tint_is_clear_at_noon_and_dark_at_midnight() {
+        assert!(day_tint_color(0.5).alpha() < 0.01);
+        assert!(day_tint_color(0.0).alpha() > 0.3);
     }
 
     #[test]
