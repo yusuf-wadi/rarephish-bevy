@@ -51,6 +51,7 @@ fn main() {
         .init_resource::<SelectedUncle>()
         .init_resource::<DayNightCycle>()
         .init_resource::<FishDex>()
+        .init_resource::<art::fish::FishSprites>()
         .configure_sets(
             Update,
             (

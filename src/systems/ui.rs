@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use crate::art::palette::{self, *};
 use crate::art::UiAssets;
+use crate::art::fish::{FishSprites, SPRITE_H, SPRITE_W};
 use crate::components::*;
 use crate::data_loader::PartCatalog;
 use crate::resources::{DayNightCycle, FishDex, GameState, WorldSeed, SelectedUncle};
@@ -77,6 +78,8 @@ pub fn update_basket_display(
     existing_entries: Query<Entity, With<FishFeedEntry>>,
     mut title_q: Query<&mut Text, With<BasketTitleText>>,
     mut initialized: Local<bool>,
+    mut sprites: ResMut<FishSprites>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let selection_lost = !removed.is_empty() && uncles_q.is_empty();
     if changed_q.is_empty() && !selection_lost && *initialized {
@@ -121,6 +124,7 @@ pub fn update_basket_display(
 
     for fish in uncle.basket.fish.iter() {
         let rarity = fish.rarity.color();
+        let sprite = sprites.get_or_render(fish, &mut images);
         commands.entity(container).with_children(|parent| {
             parent
                 .spawn((
@@ -146,6 +150,31 @@ pub fn update_basket_display(
                         background_color: rarity.into(),
                         border_radius: BorderRadius::left(Val::Px(9.0)),
                         ..default()
+                    });
+                    // Layered fish sprite at 2x on a deep-water swatch
+                    card.spawn(NodeBundle {
+                        style: Style {
+                            width: Val::Px(SPRITE_W as f32 * 2.0 + 4.0),
+                            align_self: AlignSelf::Center,
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            padding: UiRect::all(Val::Px(2.0)),
+                            ..default()
+                        },
+                        background_color: BG.into(),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    })
+                    .with_children(|well| {
+                        well.spawn(ImageBundle {
+                            style: Style {
+                                width: Val::Px(SPRITE_W as f32 * 2.0),
+                                height: Val::Px(SPRITE_H as f32 * 2.0),
+                                ..default()
+                            },
+                            image: UiImage::new(sprite),
+                            ..default()
+                        });
                     });
                     card.spawn(NodeBundle {
                         style: Style {
