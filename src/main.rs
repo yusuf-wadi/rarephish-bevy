@@ -70,6 +70,9 @@ fn main() {
         .init_resource::<MarketDemand>()
         .init_resource::<GhostArmy>()
         .init_resource::<WindField>()
+        .init_resource::<Progress>()
+        .init_resource::<KerimovAura>()
+        .init_resource::<Streaks>()
         .configure_sets(
             Update,
             (
@@ -97,6 +100,7 @@ fn main() {
             ).chain(),
             tile_menu::lease_hotkey,
             gameplay::ghost_army_hotkey,
+            save::ascend_hotkey,
             gameplay::paint_roads,
             catch_feed::fishdex_hotkey,
             tilemap::regenerate_world_if_empty,
@@ -123,6 +127,7 @@ fn main() {
             (gameplay::raid_director_system, gameplay::raider_movement_system).chain(),
             gameplay::turbine_system,
             gameplay::market_demand_system,
+            (gameplay::sync_kerimov_aura, gameplay::tick_azertech),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -135,8 +140,9 @@ fn main() {
                 gameplay::ghost_charge_system,
                 gameplay::auto_dispatch_system,
             ),
+            gameplay::launcher_dispatch,
             gameplay::assign_couriers,
-            (gameplay::log_gameplay_events, gameplay::log_ghost_army),
+            (gameplay::log_gameplay_events, gameplay::log_ghost_army, gameplay::track_progress, gameplay::intercept_escapes),
         ).chain().in_set(GameSet::EventsAndResolution))
         .add_systems(Update, (
             ui::update_ui_system,
@@ -173,6 +179,8 @@ fn main() {
             gameplay::courier_visuals,
             gameplay::turbine_visuals,
             ui::update_demand_ui,
+            gameplay::azertech_visuals,
+            gameplay::update_stage_text,
         ).in_set(GameSet::UiSync))
         .run();
 }

@@ -56,6 +56,17 @@ pub struct SaveGame {
     pub demand: Option<f32>,
     #[serde(default)]
     pub ghost_charge: f32,
+    /// Azerbaijan Tech sites.
+    #[serde(default)]
+    pub kerimov_at: Option<(usize, usize)>,
+    #[serde(default)]
+    pub launchers: Vec<(usize, usize)>,
+    /// Drone pads fitted with a Skebob Escape Interceptor.
+    #[serde(default)]
+    pub interceptors: Vec<(usize, usize)>,
+    /// Lifetime gold, God-Frequency CRT Relics and ascensions.
+    #[serde(default)]
+    pub progress: crate::resources::Progress,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -145,6 +156,93 @@ pub fn read_save(path: &Path) -> Result<SaveGame, String> {
     Ok(save)
 }
 
+/// The save an Agartha Ascension loads: a fresh world on a new seed, with the
+/// FishDex and the relics carried over.
+pub fn ascension_save(seed: u64, dex: &FishDex, progress: &crate::resources::Progress) -> SaveGame {
+    let day = DayNightCycle::default();
+    let mut fishdex: Vec<String> = dex.discovered_signatures.iter().cloned().collect();
+    fishdex.sort();
+    let fresh = ShrimpMarket::default();
+    SaveGame {
+        version: SAVE_VERSION,
+        seed,
+        rng_word_pos: "0".into(),
+        gold: STARTING_GOLD,
+        fish_sold: 0,
+        multiplier: 1.0,
+        day: DaySave { time_elapsed: day.time_elapsed, day_progress: day.day_progress, day_number: day.day_number, is_day: day.is_day },
+        fishdex,
+        best_catch: dex.best_catch.clone(),
+        market: MarketSave {
+            biomass_tons: 0.0,
+            index_v3_price: fresh.index_v3_price,
+            chum_buff_remaining: 0.0,
+            price_history: fresh.price_history.iter().copied().collect(),
+        },
+        lore: LoreSave {
+            current_event: ActiveLoreEvent::None,
+            event_elapsed: 0.0,
+            cooldown_total: LORE_FIRST_EVENT_SECONDS,
+            cooldown_elapsed: 0.0,
+        },
+        uncles: vec![],
+        ponds: vec![],
+        lease_level: 0,
+        market_at: None,
+        roads: vec![],
+        stables: vec![],
+        drone_pads: vec![],
+        demand: None,
+        ghost_charge: 0.0,
+        kerimov_at: None,
+        launchers: vec![],
+        interceptors: vec![],
+        progress: crate::resources::Progress {
+            lifetime_gold: 0,
+            relics: progress.relics + progress.relics_on_ascend(),
+            ascensions: progress.ascensions + 1,
+        },
+    }
+}
+
+/// P, then P again within ASCEND_CONFIRM_SECONDS, ascends to Agartha once
+/// lifetime sales pass 1B Manats.
+pub fn ascend_hotkey(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    mut world_seed: ResMut<WorldSeed>,
+    fishdex: Res<FishDex>,
+    progress: Res<crate::resources::Progress>,
+    mut status_q: Query<&mut Text, With<SaveStatusText>>,
+    time: Res<Time>,
+    mut armed: Local<f32>,
+) {
+    *armed = (*armed - time.delta_seconds()).max(0.0);
+    if !keys.just_pressed(KeyCode::KeyP) || !progress.can_ascend() {
+        return;
+    }
+    if *armed <= 0.0 {
+        *armed = ASCEND_CONFIRM_SECONDS;
+        set_status(&mut status_q, "Press P again to ascend to Agartha".into(), true);
+        return;
+    }
+    *armed = 0.0;
+    use rand::Rng;
+    let seed = world_seed.rng.gen::<u32>() as u64;
+    let save = ascension_save(seed, &fishdex, &progress);
+    println!(
+        "🌋 Ascending to Agartha: +{} God-Frequency CRT Relic(s), {} in all",
+        progress.relics_on_ascend(),
+        save.progress.relics
+    );
+    commands.insert_resource(PendingLoad(save));
+    commands.insert_resource(Ascending);
+}
+
+/// Marks the queued load as an ascension, for the status line.
+#[derive(Resource)]
+pub struct Ascending;
+
 /// A save read from disk, waiting to be applied this frame.
 #[derive(Resource)]
 pub struct PendingLoad(pub SaveGame);
@@ -177,6 +275,8 @@ pub fn save_load_hotkeys(
         Query<&crate::systems::gameplay::Stable>,
         Res<crate::resources::MarketDemand>,
         Res<crate::resources::GhostArmy>,
+        Res<crate::resources::Progress>,
+        Query<&crate::systems::gameplay::Stable, With<crate::systems::gameplay::Interceptor>>,
     ),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
@@ -233,10 +333,14 @@ pub fn save_load_hotkeys(
                 r.sort();
                 r
             },
-            stables: extra.3.iter().filter(|s| !s.drone).map(|s| (s.x, s.y)).collect(),
-            drone_pads: extra.3.iter().filter(|s| s.drone).map(|s| (s.x, s.y)).collect(),
+            stables: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::Stable).map(|s| (s.x, s.y)).collect(),
+            drone_pads: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::DronePad).map(|s| (s.x, s.y)).collect(),
             demand: Some(extra.4.walk),
             ghost_charge: extra.5.charge,
+            kerimov_at: extra.3.iter().find(|s| s.site == crate::systems::gameplay::Site::KerimovHq).map(|s| (s.x, s.y)),
+            launchers: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::Launcher).map(|s| (s.x, s.y)).collect(),
+            interceptors: extra.7.iter().map(|s| (s.x, s.y)).collect(),
+            progress: extra.6.clone(),
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -277,7 +381,12 @@ pub fn apply_pending_load(
         ResMut<crate::resources::Roads>,
     ),
     extras_q: Query<Entity, Or<(With<crate::systems::gameplay::Stable>, With<crate::systems::gameplay::Courier>, With<crate::systems::gameplay::RoadTile>)>>,
-    (mut demand, mut ghost): (ResMut<crate::resources::MarketDemand>, ResMut<crate::resources::GhostArmy>),
+    (mut demand, mut ghost, mut progress, ascending): (
+        ResMut<crate::resources::MarketDemand>,
+        ResMut<crate::resources::GhostArmy>,
+        ResMut<crate::resources::Progress>,
+        Option<Res<Ascending>>,
+    ),
 ) {
     let Some(pending) = pending else { return };
     let save = pending.0.clone();
@@ -298,8 +407,18 @@ pub fn apply_pending_load(
         crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y, crate::systems::gameplay::CourierKind::Horse);
     }
     for &(x, y) in &save.drone_pads {
-        crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y, crate::systems::gameplay::CourierKind::Drone);
+        let pad = crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y, crate::systems::gameplay::CourierKind::Drone);
+        if save.interceptors.contains(&(x, y)) {
+            commands.entity(pad).insert(crate::systems::gameplay::Interceptor::default());
+        }
     }
+    if let Some((x, y)) = save.kerimov_at {
+        crate::systems::gameplay::spawn_site(&mut commands, &world_art, x, y, crate::systems::gameplay::Site::KerimovHq);
+    }
+    for &(x, y) in &save.launchers {
+        crate::systems::gameplay::spawn_site(&mut commands, &world_art, x, y, crate::systems::gameplay::Site::Launcher);
+    }
+    *progress = save.progress.clone();
     *demand = crate::resources::MarketDemand::default();
     if let Some(walk) = save.demand {
         demand.walk = walk.clamp(DEMAND_MIN, DEMAND_MAX);
@@ -376,8 +495,14 @@ pub fn apply_pending_load(
         director.next_event_cooldown.set_elapsed(std::time::Duration::from_secs_f32(save.lore.cooldown_elapsed.max(0.0)));
     }
 
-    println!("📂 Loaded {} (seed {})", save_path().display(), save.seed);
-    set_status(&mut status_q, format!("Loaded · day {}", save.day.day_number), true);
+    if ascending.is_some() {
+        commands.remove_resource::<Ascending>();
+        println!("🌋 Arrived in a new world (seed {}) with {} relic(s)", save.seed, save.progress.relics);
+        set_status(&mut status_q, format!("Ascended · {} God-Frequency relic(s)", save.progress.relics), true);
+    } else {
+        println!("📂 Loaded {} (seed {})", save_path().display(), save.seed);
+        set_status(&mut status_q, format!("Loaded · day {}", save.day.day_number), true);
+    }
 }
 
 #[cfg(test)]
@@ -418,6 +543,10 @@ mod tests {
                 auto: crate::components::AutoDispatch::Full,
             }],
             drone_pads: vec![(9, 9)],
+            kerimov_at: Some((10, 10)),
+            launchers: vec![(11, 11)],
+            interceptors: vec![(9, 9)],
+            progress: crate::resources::Progress { lifetime_gold: 40_000, relics: 2, ascensions: 1 },
             demand: Some(1.4),
             ghost_charge: 0.6,
             roads: vec![(4, 4), (5, 4)],
@@ -436,6 +565,17 @@ mod tests {
         write_save(&save, &path).unwrap();
         assert_eq!(read_save(&path).unwrap(), save);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn ascension_resets_the_world_and_keeps_relics() {
+        let mut dex = FishDex::default();
+        dex.add_signature("a:b:c:d");
+        let p = crate::resources::Progress { lifetime_gold: AGARTHA_LIFETIME_GOLD * 2, relics: 1, ascensions: 1 };
+        let save = ascension_save(7, &dex, &p);
+        assert_eq!((save.gold, save.uncles.len(), save.lease_level), (STARTING_GOLD, 0, 0));
+        assert_eq!(save.progress, crate::resources::Progress { lifetime_gold: 0, relics: 3, ascensions: 2 });
+        assert_eq!(save.fishdex, vec!["a:b:c:d".to_string()]);
     }
 
     #[test]

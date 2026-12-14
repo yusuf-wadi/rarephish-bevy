@@ -175,6 +175,8 @@ pub fn update_hover_tooltip(
         BuildSelection::Road => lines.push(Line(format!("PAVING ROADS · {ROAD_COST}g a tile · hold and sweep"), palette::GOLD, false)),
         BuildSelection::Stable => lines.push(Line(format!("PLACING A 5G HORSE STABLE · {HORSE_STABLE_COST}g"), palette::GOLD, false)),
         BuildSelection::DronePad => lines.push(Line(format!("PLACING A SKEBOB DRONE PAD · {DRONE_PAD_COST}g"), palette::GOLD, false)),
+        BuildSelection::KerimovHq => lines.push(Line(format!("HIRING SELIM KERIMOV · {KERIMOV_COST}g · Azerbaijan Tech"), palette::GOLD, false)),
+        BuildSelection::Launcher => lines.push(Line(format!("PLACING A KHYRSOS RAIL-LAUNCHER · {KHYRSOS_COST}g · Azerbaijan Tech"), palette::GOLD, false)),
         _ => {}
     }
 

@@ -15,13 +15,37 @@ use crate::systems::tilemap::{tile_world_pos, world_to_tile};
 use super::escape::roll_escapes;
 use super::market::{find_path, on_road, sale_value, walk_cost, Mover};
 
-/// A courier's home on a steppe tile: a 5G Horse stable or a drone pad.
+/// A one-tile building on the steppe: a 5G Horse stable or a Skebob drone pad
+/// (each with its courier), Kerimov's HQ, or a Khyrsos rail-launcher.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Stable {
     pub x: usize,
     pub y: usize,
-    /// A Skebob drone pad rather than a horse stable.
-    pub drone: bool,
+    pub site: Site,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    Stable,
+    DronePad,
+    KerimovHq,
+    Launcher,
+}
+
+impl Site {
+    pub fn cost(self) -> u32 {
+        match self {
+            Site::Stable => HORSE_STABLE_COST,
+            Site::DronePad => DRONE_PAD_COST,
+            Site::KerimovHq => KERIMOV_COST,
+            Site::Launcher => KHYRSOS_COST,
+        }
+    }
+
+    /// Needs the Azerbaijan Tech stage.
+    pub fn late_game(self) -> bool {
+        matches!(self, Site::KerimovHq | Site::Launcher)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +88,7 @@ const DRONE_DRAW: Vec2 = Vec2::new(22.0 * PIXEL_SCALE * 0.8, 14.0 * PIXEL_SCALE 
 const DRONE_ALTITUDE: f32 = 18.0;
 
 /// Builds a stable with its horse, or a drone pad with its drone, at (x, y).
-pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &UiAssets, x: usize, y: usize, kind: CourierKind) {
+pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &UiAssets, x: usize, y: usize, kind: CourierKind) -> Entity {
     let pos = tile_world_pos(x, y);
     let drone = kind == CourierKind::Drone;
     let (home_art, art, draw) = if drone {
@@ -72,15 +96,15 @@ pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &U
     } else {
         (world_art.stable.clone(), world_art.horse.clone(), HORSE_DRAW)
     };
-    commands.spawn((
+    let home = commands.spawn((
         SpriteBundle {
             texture: home_art,
             sprite: Sprite { custom_size: Some(Vec2::splat(TILE_SIZE)), ..default() },
             transform: Transform::from_xyz(pos.x, pos.y, 1.0),
             ..default()
         },
-        Stable { x, y, drone },
-    ));
+        Stable { x, y, site: if drone { Site::DronePad } else { Site::Stable } },
+    )).id();
     commands
         .spawn((
             SpriteBundle {
@@ -103,6 +127,7 @@ pub(crate) fn spawn_stable(commands: &mut Commands, world_art: &WorldArt, ui: &U
                 CargoBadge,
             ));
         });
+    home
 }
 
 /// The drop-off a drone flies to: the nearest one as the crow flies.
@@ -210,7 +235,7 @@ pub fn courier_system(
     market_q: Query<&MarketTile>,
     ponds_q: Query<&ShrimpPond>,
     (grid, roads, lease, director): (Res<TileGrid>, Res<Roads>, Res<LandLease>, Res<LoreEventDirector>),
-    (demand, wind): (Res<MarketDemand>, Res<WindField>),
+    (demand, wind, progress): (Res<MarketDemand>, Res<WindField>, Res<crate::resources::Progress>),
     mut game_state: ResMut<GameState>,
     mut world_seed: ResMut<WorldSeed>,
     time: Res<Time>,
@@ -301,7 +326,7 @@ pub fn courier_system(
                 let fish_count = c.cargo.len() as u32;
                 c.cargo.clear();
                 if fish_count > 0 {
-                    let gold = sale_value(base, haul, game_state.multiplier, director.cash_out_mult() * demand.value());
+                    let gold = sale_value(base, haul, game_state.multiplier * progress.relic_mult(), director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
                     game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);

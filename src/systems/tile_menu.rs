@@ -10,7 +10,7 @@ use crate::constants::*;
 use crate::events::{FishDiscardedEvent, HaulDispatchedEvent, LandLeasedEvent, ShrimpPondBuiltEvent, TileActionEvent, UncleWokenEvent};
 use crate::resources::{GameState, LandLease, Pointer, TileGrid, TileMenu};
 use crate::systems::gameplay::{
-    can_pave, spawn_road, try_build_stable, CourierKind, Stable,
+    can_pave, spawn_road, try_build_stable, Site, Stable,
     crew_slots, market_fits, send_to_market, spawn_market, start_sprint, tile_taken, try_dig_pond, try_hire, uncle_at, wake_uncle,
 };
 
@@ -98,6 +98,13 @@ struct MenuCtx<'a> {
     stable_here: bool,
     /// A drone pad stands here.
     pad_here: bool,
+    /// The pad here has an interceptor.
+    interceptor_here: bool,
+    /// Kerimov's HQ or a rail-launcher stands here.
+    site_here: Option<Site>,
+    /// The Azerbaijan Tech stage is open.
+    azertech: bool,
+    kerimov_hired: bool,
 }
 
 /// The entries a tile offers right now.
@@ -171,7 +178,41 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         return ("RARE FISH MARKET".into(), vec![Entry("Drag uncles here to sell".into(), String::new(), None)]);
     }
     if ctx.pad_here {
-        return ("SKEBOB DRONE PAD".into(), vec![Entry("One Air-Fryer drone: flies straight".into(), String::new(), None)]);
+        let mut list = vec![Entry("One Air-Fryer drone: flies straight".into(), String::new(), None)];
+        list.push(if ctx.interceptor_here {
+            Entry("Escape Interceptor fitted".into(), format!("{INTERCEPTOR_RANGE_TILES:.0} tiles"), None)
+        } else if !ctx.azertech {
+            Entry("Escape Interceptor".into(), "AZER TECH".into(), None)
+        } else {
+            Entry(
+                "Fit Escape Interceptor".into(),
+                format!("{INTERCEPTOR_COST}g"),
+                (ctx.gold >= INTERCEPTOR_COST).then_some(TileAction::Interceptor),
+            )
+        });
+        return ("SKEBOB DRONE PAD".into(), list);
+    }
+    match ctx.site_here {
+        Some(Site::KerimovHq) => {
+            return (
+                "SELIM KERIMOV · CEO".into(),
+                vec![Entry(
+                    format!("Aura {KERIMOV_RADIUS_TILES:.0} tiles: {KERIMOV_SPEED_MULT}x catch, -30% escape"),
+                    String::new(),
+                    None,
+                )],
+            )
+        }
+        Some(Site::Launcher) => {
+            return (
+                "KHYRSOS MACH 2.6 RAIL-LAUNCHER".into(),
+                vec![
+                    Entry(format!("Hauls sent within {KHYRSOS_RANGE_TILES:.0} tiles sell instantly"), String::new(), None),
+                    Entry("+25% freshness · fragile fish may vaporize".into(), String::new(), None),
+                ],
+            )
+        }
+        _ => {}
     }
     if ctx.stable_here {
         return ("5G HORSE STABLE".into(), vec![Entry("One horse: collects hauls 3x faster".into(), String::new(), None)]);
@@ -218,6 +259,18 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 format!("{DRONE_PAD_COST}g"),
                 (ctx.gold >= DRONE_PAD_COST).then_some(TileAction::BuildDronePad),
             ));
+            for (label, cost, action) in [
+                ("Hire Selim Kerimov (CEO)", KERIMOV_COST, TileAction::BuildKerimov),
+                ("Build Khyrsos rail-launcher", KHYRSOS_COST, TileAction::BuildLauncher),
+            ] {
+                if !ctx.azertech {
+                    list.push(Entry(label.into(), "AZER TECH".into(), None));
+                } else if action == TileAction::BuildKerimov && ctx.kerimov_hired {
+                    list.push(Entry("Selim Kerimov is hired".into(), String::new(), None));
+                } else {
+                    list.push(Entry(label.into(), format!("{cost}g"), (ctx.gold >= cost).then_some(action)));
+                }
+            }
             if ctx.pavable {
                 list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
             }
@@ -257,7 +310,12 @@ pub fn rebuild_tile_menu(
     grid: Res<TileGrid>,
     game_state: Res<GameState>,
     lease: Res<LandLease>,
-    (roads, stables_q): (Res<crate::resources::Roads>, Query<&Stable>),
+    (roads, stables_q, progress, icpt_q): (
+        Res<crate::resources::Roads>,
+        Query<&Stable>,
+        Res<crate::resources::Progress>,
+        Query<&Stable, With<crate::systems::gameplay::Interceptor>>,
+    ),
     old: Query<Entity, With<TileMenuRoot>>,
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
@@ -285,8 +343,15 @@ pub fn rebuild_tile_menu(
         road_clear: uncles.iter().all(|(_, u)| u.state == UncleState::Fishing),
         pavable: can_pave(&grid, &lease, &roads, &(ponds_q.to_readonly(), market_q.to_readonly(), stables_q.to_readonly()), tile.as_ivec2()),
         roads_here: roads.0.contains(&tile.as_ivec2()),
-        stable_here: stables_q.iter().any(|s| s.x == x && s.y == y && !s.drone),
-        pad_here: stables_q.iter().any(|s| s.x == x && s.y == y && s.drone),
+        stable_here: stables_q.iter().any(|s| s.x == x && s.y == y && s.site == Site::Stable),
+        pad_here: stables_q.iter().any(|s| s.x == x && s.y == y && s.site == Site::DronePad),
+        interceptor_here: icpt_q.iter().any(|s| s.x == x && s.y == y),
+        site_here: stables_q
+            .iter()
+            .find(|s| s.x == x && s.y == y && s.site.late_game())
+            .map(|s| s.site),
+        azertech: progress.azertech(),
+        kerimov_hired: stables_q.iter().any(|s| s.site == Site::KerimovHq),
     };
     let (title, entries) = entries_for(tile, world, &ctx);
     if entries.is_empty() {
@@ -394,7 +459,12 @@ pub fn apply_tile_actions(
     market_q: Query<&MarketTile>,
     market_entities: Query<(Entity, &MarketTile)>,
     mut lease: ResMut<LandLease>,
-    (mut roads, stables_q): (ResMut<crate::resources::Roads>, Query<&Stable>),
+    (mut roads, stables_q, progress, pads_q): (
+        ResMut<crate::resources::Roads>,
+        Query<&Stable>,
+        Res<crate::resources::Progress>,
+        Query<(Entity, &Stable), Without<crate::systems::gameplay::Interceptor>>,
+    ),
     (mut pond_built, mut dispatched, mut woken, mut discarded, mut leased): (
         EventWriter<ShrimpPondBuiltEvent>,
         EventWriter<HaulDispatchedEvent>,
@@ -471,13 +541,26 @@ pub fn apply_tile_actions(
                 let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
                 let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y);
             }
-            TileAction::BuildStable => {
+            TileAction::BuildStable | TileAction::BuildDronePad | TileAction::BuildKerimov | TileAction::BuildLauncher => {
+                let site = match ev.action {
+                    TileAction::BuildStable => Site::Stable,
+                    TileAction::BuildDronePad => Site::DronePad,
+                    TileAction::BuildKerimov => Site::KerimovHq,
+                    _ => Site::Launcher,
+                };
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
-                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, CourierKind::Horse);
+                let hired = stables_q.iter().any(|s| s.site == Site::KerimovHq);
+                let allowed = crate::systems::gameplay::site_allowed(site, &progress, hired);
+                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed);
             }
-            TileAction::BuildDronePad => {
-                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
-                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, CourierKind::Drone);
+            TileAction::Interceptor => {
+                let pad = pads_q.iter().find(|(_, s)| s.x == x && s.y == y && s.site == Site::DronePad);
+                if let Some((e, _)) = pad {
+                    if progress.azertech() && game_state.gold >= INTERCEPTOR_COST {
+                        game_state.gold -= INTERCEPTOR_COST;
+                        commands.entity(e).insert(crate::systems::gameplay::Interceptor::default());
+                    }
+                }
             }
             TileAction::CrtBasket(e) => {
                 if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
@@ -558,6 +641,10 @@ mod tests {
             roads_here: false,
             stable_here: false,
             pad_here: false,
+            interceptor_here: false,
+            site_here: None,
+            azertech: false,
+            kerimov_hired: false,
         }
     }
 

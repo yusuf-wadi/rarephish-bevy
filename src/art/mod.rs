@@ -1,6 +1,7 @@
 //! Art: the Caspian Dusk palette, pixel sprites built from text grids, and the
 //! fonts and textures the UI shares.
 
+pub mod azertech;
 pub mod canvas;
 pub mod fish;
 pub mod fishing;
@@ -59,6 +60,8 @@ pub struct WorldArt {
     pub drone_pad: Handle<Image>,
     pub turbine_mast: Handle<Image>,
     pub turbine_blades: Handle<Image>,
+    pub kerimov: Handle<Image>,
+    pub launcher: Handle<Image>,
 }
 
 impl WorldArt {
@@ -100,6 +103,8 @@ pub fn load_ui_assets(
         drone_pad: images.add(courier::drone_pad()),
         turbine_mast: images.add(zara::mast()),
         turbine_blades: images.add(zara::blades()),
+        kerimov: images.add(azertech::kerimov()),
+        launcher: images.add(azertech::launcher()),
     });
 
     commands.insert_resource(UiAssets {

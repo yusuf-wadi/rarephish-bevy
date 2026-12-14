@@ -135,6 +135,10 @@ pub enum BuildSelection {
     Stable,
     /// Build a Skebob drone pad on a steppe tile.
     DronePad,
+    /// Hire Selim Kerimov: his HQ on a steppe tile.
+    KerimovHq,
+    /// Build a Khyrsos Mach 2.6 rail-launcher on a steppe tile.
+    Launcher,
 }
 
 #[derive(Resource)]
@@ -545,4 +549,77 @@ impl WindField {
     pub fn slow(&self, pos: Vec2) -> f32 {
         if self.gusts(pos) { TURBINE_SLOW } else { 1.0 }
     }
+}
+
+/// The five-stage lore curve.
+pub const STAGE_NAMES: [&str; 5] =
+    ["COASTAL HUSTLE", "INLAND AQUACULTURE", "CORPORATE WARFARE", "AZERBAIJAN TECH", "AGARTHA ASCENSION"];
+
+/// Lifetime progress and what survives an Agartha Ascension.
+#[derive(Resource, Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    /// Gold earned this run (sales and bounties from the market and shrimp).
+    pub lifetime_gold: u64,
+    /// God-Frequency CRT Relics, kept forever.
+    pub relics: u32,
+    pub ascensions: u32,
+}
+
+impl Progress {
+    pub fn stage(&self) -> usize {
+        STAGE_THRESHOLDS.iter().rposition(|&t| self.lifetime_gold >= t).unwrap_or(0)
+    }
+
+    pub fn manats(&self) -> u64 {
+        self.lifetime_gold * MANATS_PER_GOLD
+    }
+
+    pub fn can_ascend(&self) -> bool {
+        self.manats() >= AGARTHA_MANATS
+    }
+
+    /// Relics an ascension right now would add: one per 1B Manats.
+    pub fn relics_on_ascend(&self) -> u32 {
+        (self.manats() / AGARTHA_MANATS) as u32
+    }
+
+    /// Sale multiplier from relics.
+    pub fn relic_mult(&self) -> f32 {
+        1.0 + self.relics as f32 * RELIC_SALE_BONUS
+    }
+
+    pub fn azertech(&self) -> bool {
+        self.stage() >= AZERTECH_STAGE
+    }
+}
+
+/// Where Selim Kerimov stands, if he's been hired.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct KerimovAura(pub Option<Vec2>);
+
+impl KerimovAura {
+    pub fn covers(&self, pos: Vec2) -> bool {
+        let r = KERIMOV_RADIUS_TILES * TILE_SIZE;
+        self.0.is_some_and(|k| k.distance_squared(pos) <= r * r)
+    }
+
+    pub fn speed(&self, pos: Vec2) -> f32 {
+        if self.covers(pos) { KERIMOV_SPEED_MULT } else { 1.0 }
+    }
+
+    pub fn calm(&self, pos: Vec2) -> f32 {
+        if self.covers(pos) { KERIMOV_ESCAPE_MULT } else { 1.0 }
+    }
+}
+
+/// Short-lived light streaks: rail shots and interceptor snatches.
+#[derive(Resource, Default)]
+pub struct Streaks(pub Vec<Streak>);
+
+pub struct Streak {
+    pub from: Vec2,
+    pub to: Vec2,
+    pub color: Color,
+    pub left: f32,
 }
