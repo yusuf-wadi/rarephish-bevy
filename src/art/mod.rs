@@ -1,9 +1,12 @@
 //! Art: the Caspian Dusk palette, pixel sprites built from text grids, and the
 //! fonts and textures the UI shares.
 
+pub mod canvas;
+pub mod fishing;
 pub mod icons;
 pub mod palette;
 pub mod pixel;
+pub mod terrain;
 pub mod uncles;
 
 use std::collections::HashMap;
@@ -27,6 +30,20 @@ pub struct UiAssets {
     pub lock: Handle<Image>,
 }
 
+/// Board art shared by every uncle.
+#[derive(Resource)]
+pub struct WorldArt {
+    /// Rod, line and bobber overlay for each facing direction (world coords).
+    pub rods: HashMap<IVec2, Handle<Image>>,
+    pub selection_bracket: Handle<Image>,
+}
+
+impl WorldArt {
+    pub fn rod(&self, facing: IVec2) -> Handle<Image> {
+        self.rods[&facing].clone()
+    }
+}
+
 impl UiAssets {
     pub fn uncle(&self, uncle: UncleType) -> Handle<Image> {
         self.uncles[&uncle].clone()
@@ -42,6 +59,14 @@ pub fn load_ui_assets(
         .into_iter()
         .map(|u| (u, images.add(uncles::image(u))))
         .collect();
+
+    commands.insert_resource(WorldArt {
+        rods: fishing::FACING_ORDER
+            .into_iter()
+            .map(|f| (f, images.add(fishing::rod_overlay(f))))
+            .collect(),
+        selection_bracket: images.add(fishing::selection_bracket()),
+    });
 
     commands.insert_resource(UiAssets {
         display: asset_server.load("fonts/Silkscreen-Regular.ttf"),

@@ -342,6 +342,22 @@ pub struct CatchValueText;
 #[derive(Component)]
 pub struct FishDexText;
 
+/// The "3/5" basket chip floating over an uncle.
+#[derive(Component)]
+pub struct UncleBadge;
+
+/// Corner brackets that follow the selected uncle.
+#[derive(Component)]
+pub struct SelectionBracket;
+
+/// Everything that belongs to the current map (board art, frame), despawned on New World.
+#[derive(Component)]
+pub struct WorldBoard;
+
+/// Time-of-day color wash over the board.
+#[derive(Component)]
+pub struct DayTint;
+
 /// Header line above the basket list ("SOMALI UNCLE · 5/8").
 #[derive(Component)]
 pub struct BasketTitleText;

@@ -66,6 +66,7 @@ fn main() {
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Update, (
             gameplay::handle_uncle_placement,  // Handles both placement AND selection
+            tilemap::regenerate_world_if_empty,
             gameplay::remove_fish_from_basket,
             ui::handle_uncle_selection,
             ui::uncle_hotkeys,
@@ -95,6 +96,9 @@ fn main() {
             ui::uncle_button_visual,
             ui::update_fishdex_display,
             day_night::update_day_night_ui,
+            tilemap::update_day_tint,
+            gameplay::update_uncle_badges,
+            gameplay::update_selection_bracket,
         ).in_set(GameSet::UiSync))
         .run();
 }

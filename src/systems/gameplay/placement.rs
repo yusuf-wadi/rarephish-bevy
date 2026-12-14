@@ -1,24 +1,35 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use crate::components::{Tile, TileType, Uncle, UncleType, UncleBasket, SelectedUncleMarker};
-use crate::art::UiAssets;
+use crate::components::{SelectedUncleMarker, SelectionBracket, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
+use crate::art::{fishing, palette, UiAssets, WorldArt};
 use crate::constants::*;
 use crate::resources::{GameState, SelectedUncle};
 
-/// Uncle sprite size on the board (20 x 24 px art at 2x).
-const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(40.0, 48.0);
-/// Lift the sprite so the bucket sits on the tile and the hat pokes above it.
-const UNCLE_DRAW_LIFT: f32 = 6.0;
+/// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
+const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
+/// The sprite's top-left sits at fishing::SPRITE_OFFSET from its tile's top-left,
+/// which puts its center this far above the tile center.
+const UNCLE_DRAW_LIFT: f32 = 5.0 * PIXEL_SCALE;
+const BADGE_SIZE: Vec2 = Vec2::new(46.0, 20.0);
 
-/// Spawns an uncle entity on a tile, drawn with its pixel-art sprite.
+/// Picks the water tile an uncle on (x, y) casts into, using FACING_ORDER.
+pub fn choose_facing(x: usize, y: usize, is_water: impl Fn(i32, i32) -> bool) -> IVec2 {
+    fishing::FACING_ORDER
+        .into_iter()
+        .find(|d| is_water(x as i32 + d.x, y as i32 + d.y))
+        .unwrap_or(IVec2::X)
+}
+
+/// Spawns an uncle on a tile: sprite, rod/line overlay and basket badge.
 fn spawn_uncle(
     commands: &mut Commands,
     ui: &UiAssets,
+    world_art: &WorldArt,
     uncle_type: UncleType,
-    world_x: f32,
-    world_y: f32,
+    tile_pos: Vec2,
     tile_x: usize,
     tile_y: usize,
+    facing: IVec2,
 ) {
     let uncle = Uncle {
         uncle_type,
@@ -31,15 +42,56 @@ fn spawn_uncle(
         basket: UncleBasket::new(uncle_type.basket_capacity()),
     };
 
-    commands.spawn((
-        uncle,
-        SpriteBundle {
-            texture: ui.uncle(uncle_type),
-            transform: Transform::from_xyz(world_x, world_y + UNCLE_DRAW_LIFT, 2.0),
-            sprite: Sprite { custom_size: Some(UNCLE_DRAW_SIZE), ..default() },
-            ..default()
-        },
-    ));
+    commands
+        .spawn((
+            uncle,
+            SpriteBundle {
+                texture: ui.uncle(uncle_type),
+                transform: Transform::from_xyz(tile_pos.x, tile_pos.y + UNCLE_DRAW_LIFT, 2.0),
+                sprite: Sprite {
+                    custom_size: Some(UNCLE_DRAW_SIZE),
+                    flip_x: fishing::faces_left(facing),
+                    ..default()
+                },
+                ..default()
+            },
+        ))
+        .with_children(|parent| {
+            // Rod, line and bobber, centered on the tile (undo the sprite lift).
+            parent.spawn(SpriteBundle {
+                texture: world_art.rod(facing),
+                transform: Transform::from_xyz(0.0, -UNCLE_DRAW_LIFT, 0.1),
+                sprite: Sprite {
+                    custom_size: Some(Vec2::splat(fishing::OVERLAY_PX as f32 * PIXEL_SCALE)),
+                    ..default()
+                },
+                ..default()
+            });
+            // Basket badge over the hat.
+            parent
+                .spawn(SpriteBundle {
+                    sprite: Sprite {
+                        color: palette::BG.with_alpha(0.9),
+                        custom_size: Some(BADGE_SIZE),
+                        ..default()
+                    },
+                    transform: Transform::from_xyz(0.0, UNCLE_DRAW_SIZE.y / 2.0 + 8.0, 3.0),
+                    ..default()
+                })
+                .with_children(|badge| {
+                    badge.spawn((
+                        Text2dBundle {
+                            text: Text::from_section(
+                                format!("0/{}", uncle_type.basket_capacity()),
+                                TextStyle { font: ui.display.clone(), font_size: 16.0, color: palette::GOLD },
+                            ),
+                            transform: Transform::from_xyz(0.0, 1.0, 0.1),
+                            ..default()
+                        },
+                        UncleBadge,
+                    ));
+                });
+        });
 }
 
 fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
@@ -49,15 +101,16 @@ fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
         && point.y <= center.y + half_size
 }
 
-/// Handles mouse clicks for placing uncles OR selecting placed uncles
+/// Left click: select the uncle on that tile, or hire one onto an empty coast tile.
 pub fn handle_uncle_placement(
     mouse_button: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     camera_q: Query<(&Camera, &GlobalTransform)>,
     tiles_q: Query<(&Tile, &Transform)>,
-    uncles_q: Query<(Entity, &Uncle, &Transform), Without<Tile>>,
+    uncles_q: Query<(Entity, &Uncle)>,
     mut commands: Commands,
     ui: Res<UiAssets>,
+    world_art: Res<WorldArt>,
     mut game_state: ResMut<GameState>,
     selected_uncle: Res<SelectedUncle>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
@@ -68,52 +121,111 @@ pub fn handle_uncle_placement(
 
     let window = windows.single();
     let (camera, camera_transform) = camera_q.single();
-
     let Some(cursor_position) = window.cursor_position() else { return };
     let Some(world_pos) = camera.viewport_to_world_2d(camera_transform, cursor_position) else { return };
 
-    // First check if clicking an existing uncle
-    for (uncle_entity, _uncle, uncle_transform) in uncles_q.iter() {
-        if point_in_square(world_pos, uncle_transform.translation.truncate(), UNCLE_SPRITE_SIZE / 2.0) {
-            for entity in selected_marker_q.iter() {
-                commands.entity(entity).remove::<SelectedUncleMarker>();
-            }
-            commands.entity(uncle_entity).insert(SelectedUncleMarker);
-            return;
+    let Some((tile, tile_transform)) = tiles_q
+        .iter()
+        .find(|(_, t)| point_in_square(world_pos, t.translation.truncate(), TILE_SIZE / 2.0))
+    else {
+        return;
+    };
+
+    // An uncle already here: select them.
+    if let Some((uncle_entity, _)) = uncles_q.iter().find(|(_, u)| u.x == tile.x && u.y == tile.y) {
+        for entity in selected_marker_q.iter() {
+            commands.entity(entity).remove::<SelectedUncleMarker>();
         }
+        commands.entity(uncle_entity).insert(SelectedUncleMarker);
+        return;
     }
 
-    // Not clicking uncle, try to place new one
-    for (tile, tile_transform) in tiles_q.iter() {
-        if !point_in_square(world_pos, tile_transform.translation.truncate(), TILE_SIZE / 2.0) {
-            continue;
-        }
-
-        // Uncles can only fish from land that touches water.
-        if tile.tile_type != TileType::CoastalLand {
-            return;
-        }
-
-        let is_occupied = uncles_q.iter().any(|(_, u, _)| u.x == tile.x && u.y == tile.y);
-        if is_occupied {
-            return;
-        }
-
-        let cost = selected_uncle.uncle_type.cost();
-        if game_state.gold < cost {
-            return;
-        }
-
-        game_state.gold -= cost;
-        spawn_uncle(
-            &mut commands,
-            &ui,
-            selected_uncle.uncle_type,
-            tile_transform.translation.x,
-            tile_transform.translation.y,
-            tile.x,
-            tile.y,
-        );
+    // Uncles can only fish from land that touches water.
+    if tile.tile_type != TileType::CoastalLand {
         return;
+    }
+
+    let cost = selected_uncle.uncle_type.cost();
+    if game_state.gold < cost {
+        return;
+    }
+
+    let is_water = |x: i32, y: i32| {
+        tiles_q.iter().any(|(t, _)| {
+            t.x as i32 == x && t.y as i32 == y && t.tile_type == TileType::Water
+        })
+    };
+    let facing = choose_facing(tile.x, tile.y, is_water);
+
+    game_state.gold -= cost;
+    spawn_uncle(
+        &mut commands,
+        &ui,
+        &world_art,
+        selected_uncle.uncle_type,
+        tile_transform.translation.truncate(),
+        tile.x,
+        tile.y,
+        facing,
+    );
+}
+
+/// Keeps each uncle's "n/cap" badge current; ember when the basket is full.
+pub fn update_uncle_badges(
+    uncles_q: Query<(&Uncle, &Children), Changed<Uncle>>,
+    children_q: Query<&Children>,
+    mut badge_q: Query<&mut Text, With<UncleBadge>>,
+) {
+    for (uncle, children) in uncles_q.iter() {
+        for &child in children.iter() {
+            let Ok(grandchildren) = children_q.get(child) else { continue };
+            for &gc in grandchildren.iter() {
+                if let Ok(mut text) = badge_q.get_mut(gc) {
+                    text.sections[0].value = format!("{}/{}", uncle.basket.fish.len(), uncle.basket.capacity);
+                    text.sections[0].style.color = if uncle.basket.is_full() { palette::ALERT } else { palette::GOLD };
+                }
+            }
+        }
+    }
+}
+
+/// Moves the saffron corner brackets onto the selected uncle's tile.
+pub fn update_selection_bracket(
+    mut commands: Commands,
+    world_art: Res<WorldArt>,
+    selected_q: Query<&Uncle, With<SelectedUncleMarker>>,
+    mut bracket_q: Query<(&mut Transform, &mut Visibility), With<SelectionBracket>>,
+) {
+    let Ok((mut transform, mut visibility)) = bracket_q.get_single_mut() else {
+        commands.spawn((
+            SpriteBundle {
+                texture: world_art.selection_bracket.clone(),
+                sprite: Sprite { custom_size: Some(Vec2::splat(TILE_SIZE)), ..default() },
+                visibility: Visibility::Hidden,
+                ..default()
+            },
+            SelectionBracket,
+        ));
+        return;
+    };
+    match selected_q.get_single() {
+        Ok(uncle) => {
+            let pos = crate::systems::tilemap::tile_world_pos(uncle.x, uncle.y);
+            transform.translation = pos.extend(1.5);
+            *visibility = Visibility::Visible;
+        }
+        Err(_) => *visibility = Visibility::Hidden,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefers_sideways_water_then_diagonal_then_vertical() {
+        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (4, 5) || (x, y) == (5, 6)), IVec2::NEG_X);
+        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (6, 4)), IVec2::new(1, -1));
+        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (5, 6)), IVec2::Y);
     }
 }

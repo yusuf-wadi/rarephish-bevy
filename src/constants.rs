@@ -1,10 +1,10 @@
 // Tilemap dimensions
 pub const TILE_WIDTH: usize = 16;
 pub const TILE_HEIGHT: usize = 12;
-pub const TILE_SIZE: f32 = 40.0;
+/// Board art is 16 px per tile, drawn at 3x.
+pub const PIXEL_SCALE: f32 = 3.0;
+pub const TILE_SIZE: f32 = 16.0 * PIXEL_SCALE;
 
-// Uncle sprite dimensions
-pub const UNCLE_SPRITE_SIZE: f32 = 32.0;
 
 // Game balance
 pub const STARTING_GOLD: u32 = 100;
