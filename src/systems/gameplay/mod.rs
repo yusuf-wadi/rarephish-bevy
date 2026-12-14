@@ -11,6 +11,8 @@
 //! - `mood`: dozing at night, burnout, and the Hustle Surge a click buys
 //! - `pointer`: cursor tracking, hover tooltips, drag-to-market
 //! - `couriers`: 5G Horse stables and couriers, Steppe Roads
+//! - `zara`: Zara Wind Maxing turbines that rise in the storm
+//! - `ghost_army`: market demand, the Bulgarian Ghost Army (G), Auto-Dispatch
 //! - `economy`: sending uncles to market, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
@@ -20,6 +22,7 @@ pub mod events_director;
 pub mod escape;
 pub mod fishdex;
 pub mod fishing;
+pub mod ghost_army;
 pub mod market;
 pub mod mood;
 pub mod notifications;
@@ -27,6 +30,7 @@ pub mod placement;
 pub mod pointer;
 pub mod raiders;
 pub mod shrimp;
+pub mod zara;
 
 pub use couriers::*;
 pub use economy::*;
@@ -34,6 +38,7 @@ pub use events_director::*;
 pub use escape::*;
 pub use fishdex::*;
 pub use fishing::*;
+pub use ghost_army::*;
 pub use market::*;
 pub use mood::*;
 pub use notifications::*;
@@ -41,3 +46,4 @@ pub use placement::*;
 pub use pointer::*;
 pub use raiders::*;
 pub use shrimp::*;
+pub use zara::*;

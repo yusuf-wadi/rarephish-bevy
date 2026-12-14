@@ -5,7 +5,7 @@ use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, U
 use crate::constants::*;
 use crate::data_loader::PartCatalog;
 use crate::events::FishCaughtEvent;
-use crate::resources::{LoreEventDirector, ShrimpMarket, WorldSeed};
+use crate::resources::{LoreEventDirector, ShrimpMarket, WindField, WorldSeed};
 
 /// Updates fishing timers and adds fish to individual uncle baskets
 pub fn uncle_fishing_system(
@@ -14,6 +14,7 @@ pub fn uncle_fishing_system(
     catalog: Res<PartCatalog>,
     market: Res<ShrimpMarket>,
     director: Res<LoreEventDirector>,
+    wind: Res<WindField>,
     time: Res<Time>,
     mut caught_events: EventWriter<FishCaughtEvent>,
 ) {
@@ -24,7 +25,7 @@ pub fn uncle_fishing_system(
             continue;
         }
 
-        let speed = director.catch_speed_mult() * uncle.mood.speed_mult();
+        let speed = director.catch_speed_mult() * uncle.mood.speed_mult() * wind.slow(uncle.pos);
         uncle.fishing_timer.tick(time.delta().mul_f32(speed));
 
         if uncle.fishing_timer.just_finished() {

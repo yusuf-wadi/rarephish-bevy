@@ -161,6 +161,7 @@ pub fn update_hover_tooltip(
     market_q: Query<&MarketTile>,
     mut tip_q: Query<(&mut Style, &mut Visibility), With<HoverTooltip>>,
     mut text_q: Query<&mut Text, With<HoverTooltipText>>,
+    turbines_q: Query<&super::zara::ZaraTurbine>,
 ) {
     let Ok((mut style, mut vis)) = tip_q.get_single_mut() else { return };
     let hidden = pointer.over_ui || drag.uncle.is_some() || menu.tile.is_some();
@@ -173,14 +174,26 @@ pub fn update_hover_tooltip(
     match selected.0 {
         BuildSelection::Road => lines.push(Line(format!("PAVING ROADS · {ROAD_COST}g a tile · hold and sweep"), palette::GOLD, false)),
         BuildSelection::Stable => lines.push(Line(format!("PLACING A 5G HORSE STABLE · {HORSE_STABLE_COST}g"), palette::GOLD, false)),
+        BuildSelection::DronePad => lines.push(Line(format!("PLACING A SKEBOB DRONE PAD · {DRONE_PAD_COST}g"), palette::GOLD, false)),
         _ => {}
     }
 
-    if let Some(e) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile) {
+    let turbine = turbines_q
+        .iter()
+        .find(|t| (t.pos + Vec2::Y * TILE_SIZE * 0.6).distance(world) <= TURBINE_CLICK_RADIUS);
+    if let Some(t) = turbine {
+        lines.push(Line("ZARA WIND MAXING TURBINE".into(), palette::color(crate::art::palette::RARITY[2]), true));
+        lines.push(Line(
+            format!("Gale: uncles {:.0}% speed, escapes x{TURBINE_ESCAPE_MULT:.0}", TURBINE_SLOW * 100.0),
+            palette::TEXT_MAIN,
+            false,
+        ));
+        lines.push(Line(format!("Click to topple · {}/{} · +{TURBINE_BOUNTY}g", TURBINE_HP - t.hp, TURBINE_HP), palette::GOLD, false));
+    } else if let Some(e) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world, tile) {
         let (_, uncle) = uncles_q.get(e).unwrap();
         lines.push(Line(uncle.uncle_type.name().to_uppercase(), palette::GOLD, true));
         let doing = match uncle.state {
-            UncleState::Fishing if uncle.awaiting_courier => "5G HORSE ON THE WAY".to_string(),
+            UncleState::Fishing if uncle.awaiting_courier => "COURIER ON THE WAY".to_string(),
             UncleState::Fishing => uncle.mood.label(),
             UncleState::ToMarket if uncle.sprinting => format!("EMERGENCY SPRINT · {} tiles", uncle.path.len()),
             UncleState::ToMarket => format!("WALKING TO MARKET · {} tiles", uncle.path.len()),
@@ -188,6 +201,16 @@ pub fn update_hover_tooltip(
         };
         let mood_color = if uncle.mood.is_asleep() { palette::ALERT } else { palette::TEXT_MUTED };
         lines.push(Line(doing, mood_color, false));
+        let mut kit = Vec::new();
+        if uncle.crt {
+            kit.push("CRT-Stasis".to_string());
+        }
+        if uncle.auto != crate::components::AutoDispatch::Off {
+            kit.push(format!("Auto: {}", uncle.auto.label()));
+        }
+        if !kit.is_empty() {
+            lines.push(Line(kit.join(" · "), palette::color(crate::art::palette::SHALLOW[2]), false));
+        }
         let (haul, combo) = haul_multiplier(&uncle.basket.fish);
         lines.push(Line(
             format!("Basket {}/{} · {}g", uncle.basket.fish.len(), uncle.basket.capacity, uncle.basket.total_value()),

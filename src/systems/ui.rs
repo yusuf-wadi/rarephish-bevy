@@ -63,19 +63,16 @@ pub fn update_basket_value_display(
     mut value_text_q: Query<&mut Text, With<CatchValueText>>,
     game_state: Res<GameState>,
     director: Res<LoreEventDirector>,
+    demand: Res<crate::resources::MarketDemand>,
 ) {
     let Ok(mut text) = value_text_q.get_single_mut() else { return };
-    let crash = director.cash_out_mult();
+    let crash = director.cash_out_mult() * demand.value();
     text.sections[0].value = match uncles_q.get_single() {
         Ok(uncle) => {
             let total = uncle.basket.total_value();
             let (haul, _) = crate::components::haul_multiplier(&uncle.basket.fish);
             let with_mult = crate::systems::gameplay::sale_value(total, haul, game_state.multiplier, crash);
-            if crash < 1.0 {
-                format!("{total}g x{haul:.2} x{:.1} x{crash} crash = {with_mult}g", game_state.multiplier)
-            } else {
-                format!("{total}g x{haul:.2} haul x{:.1} = {with_mult}g", game_state.multiplier)
-            }
+            format!("{total}g x{haul:.2} haul x{:.1} x{crash:.2} demand = {with_mult}g", game_state.multiplier)
         }
         Err(_) => "—".to_string(),
     };
@@ -295,7 +292,7 @@ pub fn handle_uncle_selection(
     }
 }
 
-/// Keys 1-3 choose which uncle to hire; 5 picks the Shrimp Pond.
+/// Keys 1-4 choose which uncle to hire; 5 pond, 6 road, 7 stable, 8 drone pad.
 pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<SelectedBuild>) {
     for uncle in UncleType::ALL {
         if keyboard.just_pressed(uncle.hotkey()) {
@@ -310,6 +307,9 @@ pub fn uncle_hotkeys(keyboard: Res<ButtonInput<KeyCode>>, mut selected: ResMut<S
     }
     if keyboard.just_pressed(KeyCode::Digit7) {
         selected.0 = BuildSelection::Stable;
+    }
+    if keyboard.just_pressed(KeyCode::Digit8) {
+        selected.0 = BuildSelection::DronePad;
     }
 }
 
@@ -611,5 +611,39 @@ pub fn let_go_button_visual(
                 t.sections[0].style.color = if hot { TEXT_MAIN } else { TEXT_MUTED };
             }
         }
+    }
+}
+
+/// Demand and Ghost Army readouts on the lore banner.
+pub fn update_demand_ui(
+    demand: Res<crate::resources::MarketDemand>,
+    director: Res<LoreEventDirector>,
+    ghost: Res<crate::resources::GhostArmy>,
+    time: Res<Time>,
+    mut texts: ParamSet<(Query<&mut Text, With<DemandText>>, Query<&mut Text, With<GhostMeterText>>)>,
+) {
+    let value = director.cash_out_mult() * demand.value();
+    if let Ok(mut t) = texts.p0().get_single_mut() {
+        let rebound = demand.rebound_left > 0.0 && demand.rebound_peak > demand.walk;
+        t.sections[0].value = if rebound { format!("REBOUND {value:.2}x") } else { format!("DEMAND {value:.2}x") };
+        t.sections[0].style.color = if value >= 1.5 {
+            GOLD
+        } else if value >= 1.0 {
+            GOOD
+        } else {
+            ALERT
+        };
+    }
+    if let Ok(mut t) = texts.p1().get_single_mut() {
+        let pct = (ghost.charge * 100.0).round() as u32;
+        let filled = (ghost.charge * 10.0).floor() as usize;
+        let bar: String = (0..10).map(|i| if i < filled { '|' } else { '.' }).collect();
+        t.sections[0].value = if ghost.ready() {
+            "GHOST ARMY READY · press G".to_string()
+        } else {
+            format!("GHOST ARMY [{bar}] {pct}%")
+        };
+        let blink = (time.elapsed_seconds() * 3.0) as i32 % 2 == 0;
+        t.sections[0].style.color = if ghost.ready() && blink { GOLD } else if ghost.ready() { TEXT_MAIN } else { TEXT_MUTED };
     }
 }

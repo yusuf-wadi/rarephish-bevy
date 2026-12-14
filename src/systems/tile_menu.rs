@@ -3,14 +3,14 @@
 use bevy::prelude::*;
 use crate::art::{palette, UiAssets, WorldArt};
 use crate::components::{
-    haul_multiplier, BlocksPointer, MarketTile, SelectedUncleMarker, ShrimpPond, TileAction, TileMenuButton, TileMenuRoot, TileType,
+    haul_multiplier, AutoDispatch, BlocksPointer, MarketTile, SelectedUncleMarker, ShrimpPond, TileAction, TileMenuButton, TileMenuRoot, TileType,
     Uncle, UncleMood, UncleState, UncleType,
 };
 use crate::constants::*;
 use crate::events::{FishDiscardedEvent, HaulDispatchedEvent, LandLeasedEvent, ShrimpPondBuiltEvent, TileActionEvent, UncleWokenEvent};
 use crate::resources::{GameState, LandLease, Pointer, TileGrid, TileMenu};
 use crate::systems::gameplay::{
-    can_pave, spawn_road, try_build_stable, Stable,
+    can_pave, spawn_road, try_build_stable, CourierKind, Stable,
     crew_slots, market_fits, send_to_market, spawn_market, start_sprint, tile_taken, try_dig_pond, try_hire, uncle_at, wake_uncle,
 };
 
@@ -96,6 +96,8 @@ struct MenuCtx<'a> {
     roads_here: bool,
     /// A stable stands here.
     stable_here: bool,
+    /// A drone pad stands here.
+    pad_here: bool,
 }
 
 /// The entries a tile offers right now.
@@ -137,6 +139,16 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
             )),
             None => list.push(Entry("Fishing Boots maxed".into(), format!("+{:.0}%", BOOTS_COSTS.len() as f32 * BOOTS_SPEED_STEP * 100.0), None)),
         }
+        if uncle.crt {
+            list.push(Entry("CRT-Stasis Basket fitted".into(), "-50% ramp".into(), None));
+        } else {
+            list.push(Entry(
+                "CRT-Stasis Basket".into(),
+                format!("{CRT_BASKET_COST}g"),
+                (ctx.gold >= CRT_BASKET_COST).then_some(TileAction::CrtBasket(e)),
+            ));
+        }
+        list.push(Entry(format!("Auto: {}", uncle.auto.label()), format!("> {}", short_auto(uncle.auto.next())), Some(TileAction::CycleAuto(e))));
         match uncle.mood {
             UncleMood::Dozing => list.push(Entry("Wake up".into(), "2x 10s".into(), Some(TileAction::Wake(e)))),
             UncleMood::Burnout(s) => list.push(Entry("Burnt out".into(), format!("{:.0}s", s.ceil()), None)),
@@ -157,6 +169,9 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
     }
     if ctx.market.is_some_and(|m| m.covers(x, y)) {
         return ("RARE FISH MARKET".into(), vec![Entry("Drag uncles here to sell".into(), String::new(), None)]);
+    }
+    if ctx.pad_here {
+        return ("SKEBOB DRONE PAD".into(), vec![Entry("One Air-Fryer drone: flies straight".into(), String::new(), None)]);
     }
     if ctx.stable_here {
         return ("5G HORSE STABLE".into(), vec![Entry("One horse: collects hauls 3x faster".into(), String::new(), None)]);
@@ -198,6 +213,11 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 format!("{HORSE_STABLE_COST}g"),
                 (ctx.gold >= HORSE_STABLE_COST).then_some(TileAction::BuildStable),
             ));
+            list.push(Entry(
+                "Build Skebob drone pad".into(),
+                format!("{DRONE_PAD_COST}g"),
+                (ctx.gold >= DRONE_PAD_COST).then_some(TileAction::BuildDronePad),
+            ));
             if ctx.pavable {
                 list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
             }
@@ -214,6 +234,16 @@ fn short(u: UncleType) -> &'static str {
         UncleType::Mongolian => "Mongolian",
         UncleType::Somali => "Somali",
         UncleType::Japanese => "Japanese",
+        UncleType::Bulgarian => "Bulgarian",
+    }
+}
+
+fn short_auto(a: AutoDispatch) -> &'static str {
+    match a {
+        AutoDispatch::Off => "off",
+        AutoDispatch::Half => "half",
+        AutoDispatch::Full => "full",
+        AutoDispatch::Thrashing => "thrash",
     }
 }
 
@@ -255,7 +285,8 @@ pub fn rebuild_tile_menu(
         road_clear: uncles.iter().all(|(_, u)| u.state == UncleState::Fishing),
         pavable: can_pave(&grid, &lease, &roads, &(ponds_q.to_readonly(), market_q.to_readonly(), stables_q.to_readonly()), tile.as_ivec2()),
         roads_here: roads.0.contains(&tile.as_ivec2()),
-        stable_here: stables_q.iter().any(|s| s.x == x && s.y == y),
+        stable_here: stables_q.iter().any(|s| s.x == x && s.y == y && !s.drone),
+        pad_here: stables_q.iter().any(|s| s.x == x && s.y == y && s.drone),
     };
     let (title, entries) = entries_for(tile, world, &ctx);
     if entries.is_empty() {
@@ -442,7 +473,24 @@ pub fn apply_tile_actions(
             }
             TileAction::BuildStable => {
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
-                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y);
+                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, CourierKind::Horse);
+            }
+            TileAction::BuildDronePad => {
+                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
+                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, CourierKind::Drone);
+            }
+            TileAction::CrtBasket(e) => {
+                if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
+                    if !uncle.crt && game_state.gold >= CRT_BASKET_COST {
+                        game_state.gold -= CRT_BASKET_COST;
+                        uncle.crt = true;
+                    }
+                }
+            }
+            TileAction::CycleAuto(e) => {
+                if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
+                    uncle.auto = uncle.auto.next();
+                }
             }
             TileAction::PaveRoad => {
                 let at = IVec2::new(x as i32, y as i32);
@@ -491,6 +539,8 @@ mod tests {
             sprinting: false,
             boots: 0,
             awaiting_courier: false,
+            crt: false,
+            auto: AutoDispatch::Off,
         }
     }
 
@@ -507,6 +557,7 @@ mod tests {
             pavable: false,
             roads_here: false,
             stable_here: false,
+            pad_here: false,
         }
     }
 
@@ -522,7 +573,7 @@ mod tests {
         let world = crate::systems::tilemap::tile_world_pos(min.x as usize, min.y as usize);
         let (title, list) = entries_for(min, world, &ctx(&grid, &lease, 100, &[], false));
         assert!(title.starts_with("COAST"));
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 4);
         assert_eq!(list[0].2, Some(TileAction::Hire(UncleType::Mongolian)));
         assert_eq!(list[1].2, None, "Somali costs 150");
     }

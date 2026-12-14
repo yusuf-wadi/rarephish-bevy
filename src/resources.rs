@@ -133,6 +133,8 @@ pub enum BuildSelection {
     Road,
     /// Build a 5G Horse stable on a steppe tile.
     Stable,
+    /// Build a Skebob drone pad on a steppe tile.
+    DronePad,
 }
 
 #[derive(Resource)]
@@ -473,3 +475,74 @@ pub struct MarketSite(pub Option<IVec2>);
 /// Paved Steppe Road tiles: cheaper to path over, faster to travel.
 #[derive(Resource, Default, Debug, Clone)]
 pub struct Roads(pub HashSet<IVec2>);
+
+/// What the Rare Fish Market pays on top of fish value. It drifts between
+/// DEMAND_MIN and DEMAND_MAX; a Ghost Army rebound lifts it above the band and
+/// eases back down over REBOUND_SECONDS.
+#[derive(Resource, Clone, Debug)]
+pub struct MarketDemand {
+    /// The drifting base value.
+    pub walk: f32,
+    /// Rebound peak, and seconds left of it.
+    pub rebound_peak: f32,
+    pub rebound_left: f32,
+    pub step_timer: f32,
+}
+
+impl Default for MarketDemand {
+    fn default() -> Self {
+        Self { walk: 1.0, rebound_peak: 0.0, rebound_left: 0.0, step_timer: 0.0 }
+    }
+}
+
+impl MarketDemand {
+    /// The multiplier sales use right now.
+    pub fn value(&self) -> f32 {
+        if self.rebound_left > 0.0 && self.rebound_peak > self.walk {
+            let t = (self.rebound_left / REBOUND_SECONDS).clamp(0.0, 1.0);
+            self.walk + (self.rebound_peak - self.walk) * t
+        } else {
+            self.walk
+        }
+    }
+
+    /// One random-walk step, pulled gently back toward 1.0.
+    pub fn step(&mut self, roll: f32) {
+        let pull = (1.0 - self.walk) * 0.1;
+        self.walk = (self.walk + (roll * 2.0 - 1.0) * DEMAND_STEP + pull).clamp(DEMAND_MIN, DEMAND_MAX);
+    }
+
+    pub fn rebound(&mut self, peak: f32) {
+        self.rebound_peak = peak;
+        self.rebound_left = REBOUND_SECONDS;
+    }
+}
+
+/// The Bulgarian Ghost Army meter (0..1). Full: G calls the counterattack.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct GhostArmy {
+    pub charge: f32,
+}
+
+impl GhostArmy {
+    pub fn ready(&self) -> bool {
+        self.charge >= 1.0 - 1e-4
+    }
+}
+
+/// Where Zara Wind Maxing turbines stand this frame.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct WindField(pub Vec<Vec2>);
+
+impl WindField {
+    /// True if `pos` is inside a turbine's gale.
+    pub fn gusts(&self, pos: Vec2) -> bool {
+        let r = TURBINE_RADIUS_TILES * TILE_SIZE;
+        self.0.iter().any(|t| t.distance_squared(pos) <= r * r)
+    }
+
+    /// Speed factor at `pos`.
+    pub fn slow(&self, pos: Vec2) -> f32 {
+        if self.gusts(pos) { TURBINE_SLOW } else { 1.0 }
+    }
+}

@@ -141,12 +141,14 @@ pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 4.2;
 // Uncle retention abilities (reduce escape chance)
 pub const MONGOLIAN_RETENTION: f32 = 1.0;  // No bonus (base)
 pub const SOMALI_RETENTION: f32 = 0.9;     // 10% better retention (faster response)
+pub const BULGARIAN_RETENTION: f32 = 0.95;
 pub const JAPANESE_RETENTION: f32 = 1.1;   // 10% worse (focused on rarity, not retention)
 
 // Uncle costs
 pub const MONGOLIAN_COST: u32 = 50;
 pub const SOMALI_COST: u32 = 150;
 pub const JAPANESE_COST: u32 = 300;
+pub const BULGARIAN_COST: u32 = 500;
 
 // World generation
 /// Share of each lease ring that is water (before the central lake).
@@ -189,3 +191,38 @@ pub const ROAD_WALK_SPEED_MULT: f32 = 1.25;
 /// Mongolian Fishing Boots: price of each level and the walking speed each adds.
 pub const BOOTS_COSTS: [u32; 3] = [80, 200, 450];
 pub const BOOTS_SPEED_STEP: f32 = 0.25;
+
+// --- Sprint 5: Zara turbines, market demand, Ghost Army, CRT baskets, drones ---
+
+/// Market demand drifts in this band, a step every DEMAND_STEP_SECONDS.
+pub const DEMAND_MIN: f32 = 0.7;
+pub const DEMAND_MAX: f32 = 1.8;
+pub const DEMAND_STEP_SECONDS: f32 = 4.0;
+pub const DEMAND_STEP: f32 = 0.08;
+/// Each Bulgarian catch fills this much of the Ghost Army meter.
+pub const GHOST_CHARGE_PER_CATCH: f32 = 0.1;
+/// Demand right after a Ghost Army called during a Boot Market Crash...
+pub const GHOST_REBOUND_PEAK: f32 = 5.0;
+/// ...or at any other time. It eases back over REBOUND_SECONDS.
+pub const GHOST_SURGE_PEAK: f32 = 1.8;
+pub const REBOUND_SECONDS: f32 = 25.0;
+/// Zara Wind Maxing turbines rise during the storm, up to this many at once.
+pub const TURBINE_MAX: usize = 3;
+pub const TURBINE_SPAWN_SECONDS: f32 = 7.0;
+/// Inside this many tiles of a turbine: uncles move and fish at TURBINE_SLOW...
+pub const TURBINE_RADIUS_TILES: f32 = 3.5;
+pub const TURBINE_SLOW: f32 = 0.3;
+/// ...and their fish get restless TURBINE_ESCAPE_MULT times as fast.
+pub const TURBINE_ESCAPE_MULT: f32 = 2.0;
+/// Clicks to topple one, and the gold it pays.
+pub const TURBINE_HP: u8 = 3;
+pub const TURBINE_BOUNTY: u32 = 25;
+pub const TURBINE_CLICK_RADIUS: f32 = 40.0;
+/// CRT-Stasis Basket: fish age at this rate, halving escape escalation.
+pub const CRT_BASKET_COST: u32 = 350;
+pub const CRT_AGE_RATE: f32 = 0.5;
+/// Tier 3 courier: Skebob / Air-Fryer drone. Flies straight over anything.
+pub const DRONE_PAD_COST: u32 = 1200;
+pub const DRONE_SPEED_TILES: f32 = 7.0;
+/// Drones fly at this fraction of their speed in a Zara storm.
+pub const DRONE_STORM_MULT: f32 = 0.5;

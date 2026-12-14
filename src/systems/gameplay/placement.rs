@@ -1,12 +1,12 @@
 use bevy::prelude::*;
 use crate::components::{
-    Fish, MarketTile, MoodMarker, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, TileType, Uncle,
+    Fish, MarketTile, MoodMarker, UncleKit, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, TileType, Uncle,
     UncleBadge, UncleBasket, UncleMood, UncleState, UncleType,
 };
 use crate::systems::tilemap::tile_world_pos;
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
-use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent, UncleWokenEvent};
+use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent, TurbineHitEvent, UncleWokenEvent};
 use crate::resources::{BuildSelection, GameState, LandLease, Pointer, SelectedBuild, TileGrid, TileMenu, UncleDrag};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
@@ -38,7 +38,7 @@ pub(crate) fn spawn_uncle(
     facing: IVec2,
     basket: Vec<Fish>,
     slot: u8,
-    boots: u8,
+    kit: UncleKit,
 ) {
     let mut uncle = Uncle {
         uncle_type,
@@ -56,8 +56,10 @@ pub(crate) fn spawn_uncle(
         mood: Default::default(),
         slot,
         sprinting: false,
-        boots,
+        boots: kit.boots,
         awaiting_courier: false,
+        crt: kit.crt,
+        auto: kit.auto,
     };
     uncle.basket.fish = basket;
     let start = uncle.pos;
@@ -218,7 +220,7 @@ pub(crate) fn try_hire(
     }
     let facing = choose_facing(x, y, |x, y| grid.at(x, y) == Some(TileType::Water));
     game_state.gold -= cost;
-    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot, 0);
+    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot, UncleKit::default());
     Ok(())
 }
 
@@ -252,7 +254,8 @@ pub(crate) fn try_dig_pond(
     Ok(())
 }
 
-/// Builds a 5G Horse stable (with its horse) on steppe tile (x, y).
+/// Builds a 5G Horse stable (with its horse), or a Skebob drone pad (with its
+/// drone), on steppe tile (x, y).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_build_stable(
     commands: &mut Commands,
@@ -264,6 +267,7 @@ pub(crate) fn try_build_stable(
     occupied: bool,
     x: usize,
     y: usize,
+    kind: super::couriers::CourierKind,
 ) -> Result<(), BuildRefused> {
     if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
         return Err(BuildRefused::WrongTerrain);
@@ -274,11 +278,15 @@ pub(crate) fn try_build_stable(
     if occupied {
         return Err(BuildRefused::Occupied);
     }
-    if game_state.gold < HORSE_STABLE_COST {
+    let cost = match kind {
+        super::couriers::CourierKind::Horse => HORSE_STABLE_COST,
+        super::couriers::CourierKind::Drone => DRONE_PAD_COST,
+    };
+    if game_state.gold < cost {
         return Err(BuildRefused::TooPoor);
     }
-    game_state.gold -= HORSE_STABLE_COST;
-    super::couriers::spawn_stable(commands, world_art, ui, x, y);
+    game_state.gold -= cost;
+    super::couriers::spawn_stable(commands, world_art, ui, x, y, kind);
     Ok(())
 }
 
@@ -320,11 +328,12 @@ pub fn handle_board_click(
     mut game_state: ResMut<GameState>,
     selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
-    raiders_q: Query<(Entity, &Transform), With<Raider>>,
-    (mut pond_built, mut bonked, mut woken): (
+    (raiders_q, turbines_q): (Query<(Entity, &Transform), With<Raider>>, Query<(Entity, &super::zara::ZaraTurbine)>),
+    (mut pond_built, mut bonked, mut woken, mut turbine_hits): (
         EventWriter<ShrimpPondBuiltEvent>,
         EventWriter<RaiderBonkedEvent>,
         EventWriter<UncleWokenEvent>,
+        EventWriter<TurbineHitEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
     (market_q, lease, stables_q, roads): (
@@ -348,6 +357,17 @@ pub fn handle_board_click(
         })
     {
         bonked.send(RaiderBonkedEvent { raider });
+        return;
+    }
+
+    // Then Zara turbines: the mast rises from its tile, so hit-test up it.
+    if let Some((turbine, _)) = turbines_q
+        .iter()
+        .map(|(e, t)| (e, (t.pos + Vec2::Y * TILE_SIZE * 0.6).distance(world_pos)))
+        .filter(|(_, d)| *d <= TURBINE_CLICK_RADIUS)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        turbine_hits.send(TurbineHitEvent { turbine });
         return;
     }
 
@@ -377,7 +397,12 @@ pub fn handle_board_click(
             let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
             try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y)
         }
-        BuildSelection::Stable => try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y),
+        BuildSelection::Stable => {
+            try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, super::couriers::CourierKind::Horse)
+        }
+        BuildSelection::DronePad => {
+            try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, super::couriers::CourierKind::Drone)
+        }
         // Roads are painted by `paint_roads` while the button is held.
         BuildSelection::Road => Ok(()),
     };

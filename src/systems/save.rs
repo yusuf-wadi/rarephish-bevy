@@ -49,6 +49,13 @@ pub struct SaveGame {
     pub roads: Vec<(i32, i32)>,
     #[serde(default)]
     pub stables: Vec<(usize, usize)>,
+    #[serde(default)]
+    pub drone_pads: Vec<(usize, usize)>,
+    /// Market demand walk and the Ghost Army meter.
+    #[serde(default)]
+    pub demand: Option<f32>,
+    #[serde(default)]
+    pub ghost_charge: f32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -85,6 +92,10 @@ pub struct UncleSave {
     pub slot: u8,
     #[serde(default)]
     pub boots: u8,
+    #[serde(default)]
+    pub crt: bool,
+    #[serde(default)]
+    pub auto: crate::components::AutoDispatch,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -164,6 +175,8 @@ pub fn save_load_hotkeys(
         Query<&crate::components::MarketTile>,
         Res<crate::resources::Roads>,
         Query<&crate::systems::gameplay::Stable>,
+        Res<crate::resources::MarketDemand>,
+        Res<crate::resources::GhostArmy>,
     ),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
@@ -198,7 +211,16 @@ pub fn save_load_hotkeys(
             },
             uncles: uncles_q
                 .iter()
-                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone(), slot: u.slot, boots: u.boots })
+                .map(|u| UncleSave {
+                    uncle_type: u.uncle_type,
+                    x: u.x,
+                    y: u.y,
+                    basket: u.basket.fish.clone(),
+                    slot: u.slot,
+                    boots: u.boots,
+                    crt: u.crt,
+                    auto: u.auto,
+                })
                 .collect(),
             ponds: ponds_q
                 .iter()
@@ -211,7 +233,10 @@ pub fn save_load_hotkeys(
                 r.sort();
                 r
             },
-            stables: extra.3.iter().map(|s| (s.x, s.y)).collect(),
+            stables: extra.3.iter().filter(|s| !s.drone).map(|s| (s.x, s.y)).collect(),
+            drone_pads: extra.3.iter().filter(|s| s.drone).map(|s| (s.x, s.y)).collect(),
+            demand: Some(extra.4.walk),
+            ghost_charge: extra.5.charge,
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -252,6 +277,7 @@ pub fn apply_pending_load(
         ResMut<crate::resources::Roads>,
     ),
     extras_q: Query<Entity, Or<(With<crate::systems::gameplay::Stable>, With<crate::systems::gameplay::Courier>, With<crate::systems::gameplay::RoadTile>)>>,
+    (mut demand, mut ghost): (ResMut<crate::resources::MarketDemand>, ResMut<crate::resources::GhostArmy>),
 ) {
     let Some(pending) = pending else { return };
     let save = pending.0.clone();
@@ -269,8 +295,16 @@ pub fn apply_pending_load(
         crate::systems::gameplay::spawn_road(&mut commands, &world_art, &mut roads, IVec2::new(x, y));
     }
     for &(x, y) in &save.stables {
-        crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y);
+        crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y, crate::systems::gameplay::CourierKind::Horse);
     }
+    for &(x, y) in &save.drone_pads {
+        crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y, crate::systems::gameplay::CourierKind::Drone);
+    }
+    *demand = crate::resources::MarketDemand::default();
+    if let Some(walk) = save.demand {
+        demand.walk = walk.clamp(DEMAND_MIN, DEMAND_MAX);
+    }
+    ghost.charge = save.ghost_charge.clamp(0.0, 1.0);
     lease.level = save.lease_level.min(crate::constants::LEASE_RINGS.len() - 1);
     site.0 = save.market_at.map(|(x, y)| IVec2::new(x as i32, y as i32));
 
@@ -291,7 +325,7 @@ pub fn apply_pending_load(
             x >= 0 && y >= 0 && in_bounds(x as usize, y as usize) && tiles[y as usize][x as usize] == TileType::Water
         };
         let facing = choose_facing(u.x, u.y, is_water);
-        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot, u.boots);
+        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot, crate::components::UncleKit { boots: u.boots, crt: u.crt, auto: u.auto });
     }
     for p in &save.ponds {
         if !in_bounds(p.x, p.y) {
@@ -373,7 +407,19 @@ mod tests {
                 cooldown_total: 60.0,
                 cooldown_elapsed: 60.0,
             },
-            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![], slot: 1, boots: 2 }],
+            uncles: vec![UncleSave {
+                uncle_type: UncleType::Bulgarian,
+                x: 3,
+                y: 4,
+                basket: vec![],
+                slot: 1,
+                boots: 2,
+                crt: true,
+                auto: crate::components::AutoDispatch::Full,
+            }],
+            drone_pads: vec![(9, 9)],
+            demand: Some(1.4),
+            ghost_charge: 0.6,
             roads: vec![(4, 4), (5, 4)],
             stables: vec![(6, 6)],
             lease_level: 1,

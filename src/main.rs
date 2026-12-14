@@ -67,6 +67,9 @@ fn main() {
         .init_resource::<LandLease>()
         .init_resource::<MarketSite>()
         .init_resource::<Roads>()
+        .init_resource::<MarketDemand>()
+        .init_resource::<GhostArmy>()
+        .init_resource::<WindField>()
         .configure_sets(
             Update,
             (
@@ -93,6 +96,7 @@ fn main() {
                 tile_menu::tile_menu_input,     // right-click menu
             ).chain(),
             tile_menu::lease_hotkey,
+            gameplay::ghost_army_hotkey,
             gameplay::paint_roads,
             catch_feed::fishdex_hotkey,
             tilemap::regenerate_world_if_empty,
@@ -117,6 +121,8 @@ fn main() {
             gameplay::chum_buff_system,
             gameplay::lore_event_director_system,
             (gameplay::raid_director_system, gameplay::raider_movement_system).chain(),
+            gameplay::turbine_system,
+            gameplay::market_demand_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -125,9 +131,12 @@ fn main() {
                 gameplay::update_fishdex_system,
                 gameplay::handle_raider_bonks,
                 tile_menu::apply_tile_actions,
+                gameplay::handle_turbine_hits,
+                gameplay::ghost_charge_system,
+                gameplay::auto_dispatch_system,
             ),
             gameplay::assign_couriers,
-            gameplay::log_gameplay_events,
+            (gameplay::log_gameplay_events, gameplay::log_ghost_army),
         ).chain().in_set(GameSet::EventsAndResolution))
         .add_systems(Update, (
             ui::update_ui_system,
@@ -162,6 +171,8 @@ fn main() {
             catch_feed::update_halos,
             catch_feed::sync_fishdex_overlay,
             gameplay::courier_visuals,
+            gameplay::turbine_visuals,
+            ui::update_demand_ui,
         ).in_set(GameSet::UiSync))
         .run();
 }

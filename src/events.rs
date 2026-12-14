@@ -105,6 +105,19 @@ pub struct RaidStartedEvent {
     pub raiders: usize,
 }
 
+/// The player clicked a Zara Wind Maxing turbine.
+#[derive(Event, Clone, Debug)]
+pub struct TurbineHitEvent {
+    pub turbine: Entity,
+}
+
+/// G: the Bulgarian Ghost Army was called. `rebound` is the demand peak it set.
+#[derive(Event, Clone, Debug)]
+pub struct GhostArmyCalledEvent {
+    pub rebound: f32,
+    pub broke_crash: bool,
+}
+
 /// The player clicked a raider.
 #[derive(Event, Clone, Debug)]
 pub struct RaiderBonkedEvent {
@@ -174,6 +187,8 @@ impl Plugin for GameEventsPlugin {
             .add_event::<UncleDozedEvent>()
             .add_event::<HaulDispatchedEvent>()
             .add_event::<TileActionEvent>()
-            .add_event::<LandLeasedEvent>();
+            .add_event::<LandLeasedEvent>()
+            .add_event::<TurbineHitEvent>()
+            .add_event::<GhostArmyCalledEvent>();
     }
 }

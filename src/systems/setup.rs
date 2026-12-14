@@ -206,6 +206,21 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                     ));
                 });
             });
+            // Market demand and the Bulgarian Ghost Army meter.
+            bar.spawn(NodeBundle {
+                style: Style {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(4.0),
+                    width: Val::Px(176.0),
+                    align_items: AlignItems::FlexEnd,
+                    ..default()
+                },
+                ..default()
+            })
+            .with_children(|col| {
+                col.spawn((text("DEMAND 1.00x", &ui.display, 16.0, TEXT_MAIN), DemandText));
+                col.spawn((text("GHOST ARMY 0%", &ui.body, 11.0, TEXT_MUTED), GhostMeterText));
+            });
         });
 }
 
@@ -278,7 +293,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         width: Val::Px(LEFT_W),
         flex_direction: FlexDirection::Column,
         padding: UiRect::all(Val::Px(12.0)),
-        row_gap: Val::Px(10.0),
+        row_gap: Val::Px(7.0),
         ..default()
     }), BlocksPointer))
     .with_children(|side| {
@@ -295,7 +310,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         spawn_shrimp_market(side, ui);
 
         side.spawn(text(
-            "Hover to inspect · right-click for options.\nDrag an uncle onto the market to sell.\nRight-click a thrashing basket to sprint.\nWheel zoom · arrows pan · L lease land.\n6 paint roads (15g) · 7 horse stable (400g).",
+            "Hover to inspect · right-click for options.\nDrag uncles to market · right-click sprints.\nWheel zoom · arrows pan · L lease land.\n6 roads · 7 stable · 8 drone pad · G ghosts.",
             &ui.body,
             10.0,
             TEXT_MUTED,
@@ -349,8 +364,8 @@ fn spawn_pond_card(parent: &mut ChildBuilder, ui: &UiAssets) {
             // Pond on a steppe swatch
             card.spawn(NodeBundle {
                 style: Style {
-                    width: Val::Px(64.0),
-                    height: Val::Px(64.0),
+                    width: Val::Px(54.0),
+                    height: Val::Px(54.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     ..default()
@@ -360,7 +375,7 @@ fn spawn_pond_card(parent: &mut ChildBuilder, ui: &UiAssets) {
                 ..default()
             })
             .with_children(|frame| {
-                frame.spawn(icon(&ui.pond, 48.0, 48.0));
+                frame.spawn(icon(&ui.pond, 42.0, 42.0));
             });
 
             card.spawn(NodeBundle {
@@ -371,8 +386,14 @@ fn spawn_pond_card(parent: &mut ChildBuilder, ui: &UiAssets) {
                 col.spawn(text("Shrimp Pond", &ui.body_bold, 15.0, TEXT_MAIN));
                 col.spawn(text("Euro Shrimp · steppe", &ui.body, 11.0, CORAL));
                 let tons_per_sec = SHRIMP_POND_UNITS as f32 * SHRIMP_TONS_PER_UNIT / SHRIMP_HARVEST_SECONDS;
-                col.spawn(text(format!("{}g · {:.1}t/s", SHRIMP_POND_COST, tons_per_sec), &ui.body, 11.0, GOLD));
-                key_chip(col, ui, "5");
+                col.spawn(NodeBundle {
+                    style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(text(format!("{}g · {:.1}t/s", SHRIMP_POND_COST, tons_per_sec), &ui.body, 11.0, GOLD));
+                    key_chip(row, ui, "5");
+                });
             });
         });
 }
@@ -518,8 +539,8 @@ fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) 
             // Portrait on a grass swatch
             card.spawn(NodeBundle {
                 style: Style {
-                    width: Val::Px(64.0),
-                    height: Val::Px(78.0),
+                    width: Val::Px(54.0),
+                    height: Val::Px(62.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     ..default()
@@ -529,7 +550,7 @@ fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) 
                 ..default()
             })
             .with_children(|frame| {
-                frame.spawn(icon(&ui.uncle(uncle), 60.0, 72.0));
+                frame.spawn(icon(&ui.uncle(uncle), 50.0, 60.0));
             });
 
             card.spawn(NodeBundle {
@@ -539,18 +560,25 @@ fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) 
             .with_children(|col| {
                 col.spawn(text(short_name(uncle), &ui.body_bold, 15.0, TEXT_MAIN));
                 col.spawn(text(uncle.ability(), &ui.body, 11.0, GOOD));
-                col.spawn(text(
-                    format!(
-                        "{}g · {:.1}s · {}",
-                        uncle.cost(),
-                        uncle.speed_ms() as f32 / 1000.0,
-                        uncle.basket_capacity()
-                    ),
-                    &ui.body,
-                    11.0,
-                    GOLD,
-                ));
-                key_chip(col, ui, uncle.hotkey_label());
+                // Price line with the hotkey chip beside it.
+                col.spawn(NodeBundle {
+                    style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(text(
+                        format!(
+                            "{}g · {:.1}s · {}",
+                            uncle.cost(),
+                            uncle.speed_ms() as f32 / 1000.0,
+                            uncle.basket_capacity()
+                        ),
+                        &ui.body,
+                        11.0,
+                        GOLD,
+                    ));
+                    key_chip(row, ui, uncle.hotkey_label());
+                });
             });
         });
 }
