@@ -15,7 +15,7 @@ fn uncle_status(uncle: Option<&Uncle>) -> (String, Color) {
     match uncle {
         None => ("Select an uncle to send them to market".into(), BORDER),
         Some(u) => match u.trip {
-            UncleTrip::ToMarket => (format!("Walking to market · {} tiles to go", u.path.len()), GOLD),
+            UncleTrip::ToMarket => (format!("Walking to market · fish safe · {} tiles", u.path.len()), GOLD),
             UncleTrip::Returning => (format!("Heading home · {} tiles", u.path.len()), TEXT_MUTED),
             UncleTrip::Fishing if u.basket.fish.is_empty() => ("Fishing · basket empty".into(), TEXT_MUTED),
             UncleTrip::Fishing => ("Ready to walk to market".into(), GOOD),
@@ -560,7 +560,9 @@ pub fn update_risk_bars(
     let Ok(uncle) = uncles_q.get_single() else { return };
     for (bar, mut style) in bars.iter_mut() {
         if let Some(fish) = uncle.basket.fish.get(bar.0) {
-            let width = Val::Percent(risk_fraction(fish) * 100.0);
+            // Fish on the way to market can't escape: the bars empty out.
+            let risk = if uncle.trip == UncleTrip::Fishing { risk_fraction(fish) } else { 0.0 };
+            let width = Val::Percent(risk * 100.0);
             if style.width != width {
                 style.width = width;
             }

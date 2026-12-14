@@ -1,5 +1,6 @@
 //! The Rare Fish Market: where it stands, how uncles path to it, and the walk
-//! there and back. Fish keep rolling escapes on the way, so distance matters.
+//! there and back. Fish can't escape on the walk, but a far stall keeps the
+//! uncle off the water (and in reach of raiders) for longer.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;

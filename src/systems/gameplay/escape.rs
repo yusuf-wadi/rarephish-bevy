@@ -1,10 +1,11 @@
 use bevy::prelude::*;
 use rand::Rng;
-use crate::components::Uncle;
+use crate::components::{Uncle, UncleTrip};
 use crate::events::FishEscapedEvent;
 use crate::resources::{LoreEventDirector, WorldSeed};
 
 /// Rolls an escape check for every fish in every basket, scaled by frame time.
+/// Once an uncle sets off for the market their fish are safe: no rolls on the walk.
 pub fn fish_escape_system(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     mut world_seed: ResMut<WorldSeed>,
@@ -16,6 +17,9 @@ pub fn fish_escape_system(
     let delta = time.delta_seconds();
 
     for (entity, mut uncle) in uncles_q.iter_mut() {
+        if uncle.trip != UncleTrip::Fishing {
+            continue;
+        }
         let mut escaped_indices = Vec::new();
 
         for (i, fish) in uncle.basket.fish.iter_mut().enumerate() {
