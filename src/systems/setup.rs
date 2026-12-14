@@ -592,7 +592,7 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             ..default()
         })
         .with_children(|col| {
-            col.spawn(small_label("HAUL VALUE (+15%/FISH, +50% TAG COMBO)", ui));
+            col.spawn(small_label("HAUL VALUE (+15%/EXTRA FISH, +50% TAG COMBO)", ui));
             col.spawn((text("—", &ui.display, 16.0, GOLD), CatchValueText));
         });
 
