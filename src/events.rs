@@ -49,15 +49,12 @@ pub struct CashOutEvent {
     pub scope: CashOutScope,
     pub fish_count: u32,
     pub gold_earned: u32,
-    pub cashouts_remaining: u32,
-    pub max_cashouts_per_day: u32,
 }
 
-/// A cash-out was attempted but today's cash-outs are used up.
+/// A cash-out was attempted while the cooldown was still running.
 #[derive(Event, Clone, Debug)]
 pub struct CashOutBlockedEvent {
-    pub next_day: u32,
-    pub time_string: String,
+    pub seconds_left: f32,
 }
 
 /// A shrimp pond was dug on a steppe tile.

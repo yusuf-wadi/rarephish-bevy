@@ -48,8 +48,6 @@ pub struct DaySave {
     pub day_progress: f32,
     pub day_number: u32,
     pub is_day: bool,
-    pub cashouts_remaining: u32,
-    pub max_cashouts_per_day: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -165,8 +163,6 @@ pub fn save_load_hotkeys(
                 day_progress: day_night.day_progress,
                 day_number: day_night.day_number,
                 is_day: day_night.is_day,
-                cashouts_remaining: day_night.cashouts_remaining,
-                max_cashouts_per_day: day_night.max_cashouts_per_day,
             },
             fishdex: signatures,
             best_catch: fishdex.best_catch.clone(),
@@ -272,8 +268,6 @@ pub fn apply_pending_load(
         day.day_progress = save.day.day_progress;
         day.day_number = save.day.day_number;
         day.is_day = save.day.is_day;
-        day.cashouts_remaining = save.day.cashouts_remaining;
-        day.max_cashouts_per_day = save.day.max_cashouts_per_day;
     }
     {
         let mut dex = state.p2();
@@ -322,8 +316,6 @@ mod tests {
                 day_progress: 0.4,
                 day_number: 3,
                 is_day: true,
-                cashouts_remaining: 0,
-                max_cashouts_per_day: 1,
             },
             fishdex: vec!["a:b:c:d".into()],
             best_catch: Some(("Fish".into(), 30)),

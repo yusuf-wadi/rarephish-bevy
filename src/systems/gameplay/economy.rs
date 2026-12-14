@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use crate::components::{CashOutAllButton, CashOutButton, SelectedUncleMarker, Uncle};
 use crate::constants::*;
 use crate::events::{CashOutBlockedEvent, CashOutEvent, CashOutScope, FishDiscardedEvent};
-use crate::resources::{DayNightCycle, GameState, LoreEventDirector};
+use crate::resources::{GameState, LoreEventDirector};
 
 /// Remove lowest value fish from selected uncle's basket (R key)
 /// Strategic use: free up space for potentially better fish
@@ -29,26 +29,16 @@ pub fn remove_fish_from_basket(
     }
 }
 
-/// Shared gate for keyboard cash-outs: cooldown, then the daily limit.
-fn cash_out_allowed(
-    game_state: &GameState,
-    day_night: &DayNightCycle,
-    blocked_events: &mut EventWriter<CashOutBlockedEvent>,
-) -> bool {
+/// Shared gate for cash-outs: the cooldown must be up.
+fn cash_out_allowed(game_state: &GameState, blocked_events: &mut EventWriter<CashOutBlockedEvent>) -> bool {
     if game_state.cash_out_cooldown > 0.0 {
-        return false;
-    }
-    if day_night.cashouts_remaining == 0 {
-        blocked_events.send(CashOutBlockedEvent {
-            next_day: day_night.day_number + 1,
-            time_string: day_night.time_string(),
-        });
+        blocked_events.send(CashOutBlockedEvent { seconds_left: game_state.cash_out_cooldown });
         return false;
     }
     true
 }
 
-/// Pays out gold and applies the multiplier, cooldown and daily-limit bookkeeping.
+/// Pays out gold, raises the multiplier and starts the cooldown.
 /// `event_mult` is the lore event's cut (0.5 during a Boot Market Crash).
 fn apply_cash_out(
     scope: CashOutScope,
@@ -56,7 +46,6 @@ fn apply_cash_out(
     fish_count: u32,
     event_mult: f32,
     game_state: &mut GameState,
-    day_night: &mut DayNightCycle,
     cash_out_events: &mut EventWriter<CashOutEvent>,
 ) {
     let gold_earned = (base_value as f32 * game_state.multiplier * event_mult) as u32;
@@ -64,14 +53,11 @@ fn apply_cash_out(
     game_state.fish_count += fish_count;
     game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
     game_state.cash_out_cooldown = CASH_OUT_COOLDOWN;
-    day_night.cashouts_remaining -= 1;
 
     cash_out_events.send(CashOutEvent {
         scope,
         fish_count,
         gold_earned,
-        cashouts_remaining: day_night.cashouts_remaining,
-        max_cashouts_per_day: day_night.max_cashouts_per_day,
     });
 }
 
@@ -82,7 +68,6 @@ pub fn cash_out_selected_uncle(
     director: Res<LoreEventDirector>,
     mut uncles_q: Query<&mut Uncle, With<SelectedUncleMarker>>,
     mut game_state: ResMut<GameState>,
-    mut day_night: ResMut<DayNightCycle>,
     mut cash_out_events: EventWriter<CashOutEvent>,
     mut blocked_events: EventWriter<CashOutBlockedEvent>,
 ) {
@@ -90,7 +75,7 @@ pub fn cash_out_selected_uncle(
     if !keyboard.just_pressed(KeyCode::Space) && !clicked {
         return;
     }
-    if !cash_out_allowed(&game_state, &day_night, &mut blocked_events) {
+    if !cash_out_allowed(&game_state, &mut blocked_events) {
         return;
     }
 
@@ -109,7 +94,6 @@ pub fn cash_out_selected_uncle(
             fish_count,
             director.cash_out_mult(),
             &mut game_state,
-            &mut day_night,
             &mut cash_out_events,
         );
         break;
@@ -123,7 +107,6 @@ pub fn cash_out_all_uncles(
     director: Res<LoreEventDirector>,
     mut uncles_q: Query<&mut Uncle>,
     mut game_state: ResMut<GameState>,
-    mut day_night: ResMut<DayNightCycle>,
     mut cash_out_events: EventWriter<CashOutEvent>,
     mut blocked_events: EventWriter<CashOutBlockedEvent>,
 ) {
@@ -131,7 +114,7 @@ pub fn cash_out_all_uncles(
     if !keyboard.just_pressed(KeyCode::KeyA) && !clicked {
         return;
     }
-    if !cash_out_allowed(&game_state, &day_night, &mut blocked_events) {
+    if !cash_out_allowed(&game_state, &mut blocked_events) {
         return;
     }
 
@@ -153,7 +136,6 @@ pub fn cash_out_all_uncles(
             total_fish,
             director.cash_out_mult(),
             &mut game_state,
-            &mut day_night,
             &mut cash_out_events,
         );
     }

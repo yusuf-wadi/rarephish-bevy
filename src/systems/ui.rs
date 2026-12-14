@@ -6,7 +6,7 @@ use crate::components::*;
 use crate::data_loader::PartCatalog;
 use crate::constants::*;
 use crate::resources::{
-    ActiveLoreEvent, BuildSelection, DayNightCycle, FishDex, GameState, LoreEventDirector, SelectedBuild, ShrimpMarket,
+    ActiveLoreEvent, BuildSelection, FishDex, GameState, LoreEventDirector, SelectedBuild, ShrimpMarket,
     WorldSeed,
 };
 
@@ -274,13 +274,12 @@ fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -
 /// Cash-out buttons: colored when ready, grayed out during the cooldown.
 pub fn cash_out_button_visual(
     game_state: Res<GameState>,
-    day_night: Res<DayNightCycle>,
     mut buttons: ParamSet<(
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutButton>>,
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutAllButton>>,
     )>,
 ) {
-    let ready = game_state.cash_out_cooldown <= 0.0 && day_night.cashouts_remaining > 0;
+    let ready = game_state.cash_out_cooldown <= 0.0;
     for (interaction, mut bg, mut border) in buttons.p0().iter_mut() {
         let (f, b) = button_colors(ready, *interaction, GRASS[1], GRASS[3]);
         *bg = f.into();

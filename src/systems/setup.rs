@@ -282,8 +282,8 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
             ..default()
         })
         .with_children(|col| {
-            col.spawn(small_label("CASH-OUTS TODAY", ui));
-            col.spawn((text("1 / 1", &ui.display, 16.0, GOOD), CashoutsRemainingText));
+            col.spawn(small_label("CASH-OUT", ui));
+            col.spawn((text("READY", &ui.display, 16.0, GOOD), CashOutStatusText));
             col.spawn((text("SEED 0", &ui.body, 9.0, BORDER), SeedText));
         });
     });

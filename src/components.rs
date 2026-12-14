@@ -432,7 +432,7 @@ pub struct DayNumberText;
 pub struct TimeOfDayText;
 
 #[derive(Component)]
-pub struct CashoutsRemainingText;
+pub struct CashOutStatusText;
 
 // Fish removal button (stores index of fish to remove)
 #[derive(Component)]

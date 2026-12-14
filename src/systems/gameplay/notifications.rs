@@ -61,12 +61,12 @@ pub fn log_gameplay_events(
             CashOutScope::AllUncles => "ALL: ",
         };
         println!(
-            "💰 Cashed out {}{} fish for {}g! Remaining: {}/{}",
-            label, ev.fish_count, ev.gold_earned, ev.cashouts_remaining, ev.max_cashouts_per_day
+            "💰 Cashed out {}{} fish for {}g! Next cash-out in {:.0}s",
+            label, ev.fish_count, ev.gold_earned, crate::constants::CASH_OUT_COOLDOWN
         );
     }
 
     for ev in blocked.read() {
-        println!("❌ No cash-outs remaining! Wait for day {} ({})", ev.next_day, ev.time_string);
+        println!("⏳ Cash-out ready in {:.0}s", ev.seconds_left.ceil());
     }
 }

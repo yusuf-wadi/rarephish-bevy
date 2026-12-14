@@ -33,8 +33,6 @@ pub struct DayNightCycle {
     pub day_progress: f32,         // 0.0 to 1.0 (0 = midnight, 0.5 = noon)
     pub day_number: u32,           // Current day count
     pub is_day: bool,              // true = day, false = night
-    pub cashouts_remaining: u32,   // Cash-outs left this day
-    pub max_cashouts_per_day: u32, // Upgradeable limit
 }
 
 impl Default for DayNightCycle {
@@ -44,8 +42,6 @@ impl Default for DayNightCycle {
             day_progress: DAY_START_TIME,  // Start at morning
             day_number: 1,
             is_day: true,
-            cashouts_remaining: STARTING_CASHOUTS_PER_DAY,
-            max_cashouts_per_day: STARTING_CASHOUTS_PER_DAY,
         }
     }
 }
@@ -92,10 +88,9 @@ impl DayNightCycle {
         }
     }
 
-    /// Resets cash-outs for new day
+    /// Rolls over to the next day.
     pub fn new_day(&mut self) {
         self.day_number += 1;
-        self.cashouts_remaining = self.max_cashouts_per_day;
     }
 }
 

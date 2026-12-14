@@ -17,8 +17,8 @@ pub const DAY_START_TIME: f32 = 0.25;       // Day starts at 25% (6 AM equivalen
 pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equivalent)
 
 // Cash-out economy
-pub const STARTING_CASHOUTS_PER_DAY: u32 = 1;      // Begin with only 1 cash-out per day
-pub const CASH_OUT_COOLDOWN: f32 = 5.0;            // 5 second cooldown between cashouts (prevents spam)
+/// The original design: cash out as often as you like, once this cooldown is up.
+pub const CASH_OUT_COOLDOWN: f32 = 30.0;
 
 // === Shrimp farms (Shrimp Index V3) ===
 pub const SHRIMP_POND_COST: u32 = 200;
