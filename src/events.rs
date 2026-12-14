@@ -37,24 +37,25 @@ pub struct FishDiscoveredEvent {
     pub fish: Fish,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CashOutScope {
-    SelectedUncle,
-    AllUncles,
-}
-
-/// A cash-out went through and gold was paid.
+/// An uncle reached the Rare Fish Market and sold their basket.
 #[derive(Event, Clone, Debug)]
 pub struct CashOutEvent {
-    pub scope: CashOutScope,
     pub fish_count: u32,
     pub gold_earned: u32,
 }
 
-/// A cash-out was attempted while the cooldown was still running.
+/// Why the selected uncle couldn't be sent to market.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CashOutBlockedReason {
+    /// Already walking to market or back.
+    OnTheRoad,
+    EmptyBasket,
+}
+
+/// Space or Cash Out was pressed but the selected uncle can't go.
 #[derive(Event, Clone, Debug)]
 pub struct CashOutBlockedEvent {
-    pub seconds_left: f32,
+    pub reason: CashOutBlockedReason,
 }
 
 /// A shrimp pond was dug on a steppe tile.

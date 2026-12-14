@@ -12,7 +12,6 @@ pub struct GameState {
     pub fish_count: u32,
     pub gold: u32,
     pub multiplier: f32,
-    pub cash_out_cooldown: f32,  // Small cooldown to prevent spam clicks
 }
 
 impl Default for GameState {
@@ -21,7 +20,6 @@ impl Default for GameState {
             fish_count: 0,
             gold: STARTING_GOLD,
             multiplier: 1.0,
-            cash_out_cooldown: 0.0,
         }
     }
 }
@@ -373,3 +371,7 @@ impl Default for RaidDirector {
         Self { next_raid: Timer::from_seconds(RAID_FIRST_SECONDS, TimerMode::Once) }
     }
 }
+
+/// The map's tile types, kept for pathfinding.
+#[derive(Resource, Default, Clone)]
+pub struct TileGrid(pub Vec<Vec<crate::components::TileType>>);

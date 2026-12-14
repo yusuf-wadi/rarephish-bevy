@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
-use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, UncleType};
+use crate::components::{Fish, FishPart, FishParts, FishRarity, LoreTag, Uncle, UncleTrip, UncleType};
 use crate::constants::*;
 use crate::data_loader::PartCatalog;
 use crate::events::FishCaughtEvent;
@@ -18,7 +18,8 @@ pub fn uncle_fishing_system(
     mut caught_events: EventWriter<FishCaughtEvent>,
 ) {
     for (entity, mut uncle) in uncles_q.iter_mut() {
-        if uncle.basket.is_full() {
+        // Full baskets and uncles on the road to market don't fish.
+        if uncle.basket.is_full() || uncle.trip != UncleTrip::Fishing {
             continue;
         }
 

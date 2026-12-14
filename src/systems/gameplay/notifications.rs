@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use crate::events::{
-    CashOutBlockedEvent, CashOutEvent, CashOutScope, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
+    CashOutBlockedEvent, CashOutBlockedReason, CashOutEvent, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
     FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, RaidStartedEvent, RaiderEscapedEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
 };
 
@@ -56,17 +56,13 @@ pub fn log_gameplay_events(
     }
 
     for ev in cash_outs.read() {
-        let label = match ev.scope {
-            CashOutScope::SelectedUncle => "",
-            CashOutScope::AllUncles => "ALL: ",
-        };
-        println!(
-            "💰 Cashed out {}{} fish for {}g! Next cash-out in {:.0}s",
-            label, ev.fish_count, ev.gold_earned, crate::constants::CASH_OUT_COOLDOWN
-        );
+        println!("💰 Sold {} fish at the Rare Fish Market for {}g", ev.fish_count, ev.gold_earned);
     }
 
     for ev in blocked.read() {
-        println!("⏳ Cash-out ready in {:.0}s", ev.seconds_left.ceil());
+        match ev.reason {
+            CashOutBlockedReason::OnTheRoad => println!("🚶 That uncle is already on the road"),
+            CashOutBlockedReason::EmptyBasket => println!("🧺 Nothing in the basket to sell"),
+        }
     }
 }

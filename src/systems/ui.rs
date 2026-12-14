@@ -10,16 +10,30 @@ use crate::resources::{
     WorldSeed,
 };
 
-/// Top bar numbers, seed and cooldown line.
+/// What the selected uncle is up to, for the line under the cash-out buttons.
+fn uncle_status(uncle: Option<&Uncle>) -> (String, Color) {
+    match uncle {
+        None => ("Select an uncle to send them to market".into(), BORDER),
+        Some(u) => match u.trip {
+            UncleTrip::ToMarket => (format!("Walking to market · {} tiles to go", u.path.len()), GOLD),
+            UncleTrip::Returning => (format!("Heading home · {} tiles", u.path.len()), TEXT_MUTED),
+            UncleTrip::Fishing if u.basket.fish.is_empty() => ("Fishing · basket empty".into(), TEXT_MUTED),
+            UncleTrip::Fishing => ("Ready to walk to market".into(), GOOD),
+        },
+    }
+}
+
+/// Top bar numbers, seed and the selected uncle's status line.
 pub fn update_ui_system(
     game_state: Res<GameState>,
     world_seed: Res<WorldSeed>,
+    selected_q: Query<&Uncle, With<SelectedUncleMarker>>,
     mut texts: ParamSet<(
         Query<&mut Text, With<FishCountText>>,
         Query<&mut Text, With<GoldCountText>>,
         Query<&mut Text, With<MultiplierText>>,
         Query<&mut Text, With<SeedText>>,
-        Query<&mut Text, With<CooldownText>>,
+        Query<&mut Text, With<UncleStatusText>>,
     )>,
 ) {
     if let Ok(mut t) = texts.p0().get_single_mut() {
@@ -35,13 +49,11 @@ pub fn update_ui_system(
         t.sections[0].value = format!("SEED {}", world_seed.seed);
     }
     if let Ok(mut t) = texts.p4().get_single_mut() {
-        if game_state.cash_out_cooldown > 0.0 {
-            t.sections[0].value = format!("COOLDOWN {:.0}s", game_state.cash_out_cooldown.ceil());
-            t.sections[0].style.color = ALERT;
-        } else {
-            t.sections[0].value = "READY".to_string();
-            t.sections[0].style.color = GOOD;
+        let (value, color) = uncle_status(selected_q.get_single().ok());
+        if t.sections[0].value != value {
+            t.sections[0].value = value;
         }
+        t.sections[0].style.color = color;
     }
 }
 
@@ -303,22 +315,24 @@ fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -
     (fill, palette::color(light))
 }
 
-/// Cash-out buttons: colored when ready, grayed out during the cooldown.
+/// Market buttons: colored when someone can go, grayed out otherwise.
 pub fn cash_out_button_visual(
-    game_state: Res<GameState>,
+    uncles_q: Query<(&Uncle, Has<SelectedUncleMarker>)>,
     mut buttons: ParamSet<(
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutButton>>,
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutAllButton>>,
     )>,
 ) {
-    let ready = game_state.cash_out_cooldown <= 0.0;
+    let can_go = |u: &Uncle| u.trip == UncleTrip::Fishing && !u.basket.fish.is_empty();
+    let selected_ready = uncles_q.iter().any(|(u, sel)| sel && can_go(u));
+    let any_ready = uncles_q.iter().any(|(u, _)| can_go(u));
     for (interaction, mut bg, mut border) in buttons.p0().iter_mut() {
-        let (f, b) = button_colors(ready, *interaction, GRASS[1], GRASS[3]);
+        let (f, b) = button_colors(selected_ready, *interaction, GRASS[1], GRASS[3]);
         *bg = f.into();
         *border = b.into();
     }
     for (interaction, mut bg, mut border) in buttons.p1().iter_mut() {
-        let (f, b) = button_colors(ready, *interaction, SHALLOW[0], SHALLOW[2]);
+        let (f, b) = button_colors(any_ready, *interaction, SHALLOW[0], SHALLOW[2]);
         *bg = f.into();
         *border = b.into();
     }
@@ -449,7 +463,6 @@ pub fn handle_new_world(
             *fishdex = FishDex::default();
             game_state.gold = 100;
             game_state.multiplier = 1.0;
-            game_state.cash_out_cooldown = 0.0;
 
             for entity in tiles_q.iter() {
                 commands.entity(entity).despawn();

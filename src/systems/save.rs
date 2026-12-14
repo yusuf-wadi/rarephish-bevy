@@ -32,7 +32,6 @@ pub struct SaveGame {
     pub gold: u32,
     pub fish_sold: u32,
     pub multiplier: f32,
-    pub cash_out_cooldown: f32,
     pub day: DaySave,
     pub fishdex: Vec<String>,
     pub best_catch: Option<(String, u32)>,
@@ -157,7 +156,6 @@ pub fn save_load_hotkeys(
             gold: game_state.gold,
             fish_sold: game_state.fish_count,
             multiplier: game_state.multiplier,
-            cash_out_cooldown: game_state.cash_out_cooldown,
             day: DaySave {
                 time_elapsed: day_night.time_elapsed,
                 day_progress: day_night.day_progress,
@@ -260,7 +258,6 @@ pub fn apply_pending_load(
         gs.gold = save.gold;
         gs.fish_count = save.fish_sold;
         gs.multiplier = save.multiplier;
-        gs.cash_out_cooldown = save.cash_out_cooldown;
     }
     {
         let mut day = state.p1();
@@ -310,7 +307,6 @@ mod tests {
             gold: 321,
             fish_sold: 9,
             multiplier: 1.3,
-            cash_out_cooldown: 2.5,
             day: DaySave {
                 time_elapsed: 10.0,
                 day_progress: 0.4,

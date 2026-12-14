@@ -1,8 +1,8 @@
 use bevy::prelude::*;
-use crate::resources::{DayNightCycle, GameState};
-use crate::art::palette::{ALERT, GOOD};
+use crate::resources::DayNightCycle;
+use crate::art::palette::{GOLD, GOOD};
 use crate::art::UiAssets;
-use crate::components::{CashOutStatusText, DayNumberText, TimeOfDayIcon, TimeOfDayText};
+use crate::components::{CashOutStatusText, DayNumberText, TimeOfDayIcon, TimeOfDayText, Uncle, UncleTrip};
 use crate::constants::*;
 
 /// Updates the day/night cycle progression
@@ -37,7 +37,7 @@ pub fn day_night_cycle_system(
 /// Updates the clock chip and cash-out counter in the top bar.
 pub fn update_day_night_ui(
     cycle: Res<DayNightCycle>,
-    game_state: Res<GameState>,
+    uncles_q: Query<&Uncle>,
     ui: Res<UiAssets>,
     mut texts: ParamSet<(
         Query<&mut Text, With<DayNumberText>>,
@@ -54,10 +54,12 @@ pub fn update_day_night_ui(
         text.sections[0].style.color = cycle.time_of_day_color();
     }
     if let Ok(mut text) = texts.p2().get_single_mut() {
-        let (value, color) = if game_state.cash_out_cooldown > 0.0 {
-            (format!("{:.0}s", game_state.cash_out_cooldown.ceil()), ALERT)
+        // How many uncles are out walking to market or back.
+        let walking = uncles_q.iter().filter(|u| u.trip != UncleTrip::Fishing).count();
+        let (value, color) = if walking > 0 {
+            (format!("{walking} WALKING"), GOLD)
         } else {
-            ("READY".to_string(), GOOD)
+            ("OPEN".to_string(), GOOD)
         };
         if text.sections[0].value != value {
             text.sections[0].value = value;

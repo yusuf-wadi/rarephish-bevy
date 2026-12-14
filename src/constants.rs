@@ -17,8 +17,13 @@ pub const DAY_START_TIME: f32 = 0.25;       // Day starts at 25% (6 AM equivalen
 pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equivalent)
 
 // Cash-out economy
-/// The original design: cash out as often as you like, once this cooldown is up.
-pub const CASH_OUT_COOLDOWN: f32 = 30.0;
+// === Rare Fish Market walk ===
+/// Cash-outs happen at the market: uncles walk there and back.
+/// Walking through water (wading) is this much slower than land.
+pub const WADE_SPEED_MULT: f32 = 0.35;
+/// Path cost of a water tile and of a shrimp pond, against 1.0 for open land.
+pub const WADE_PATH_COST: u32 = 3;
+pub const POND_PATH_COST: u32 = 6;
 
 // === Shrimp farms (Shrimp Index V3) ===
 pub const SHRIMP_POND_COST: u32 = 200;

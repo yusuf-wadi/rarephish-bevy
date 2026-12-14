@@ -282,8 +282,8 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
             ..default()
         })
         .with_children(|col| {
-            col.spawn(small_label("CASH-OUT", ui));
-            col.spawn((text("READY", &ui.display, 16.0, GOOD), CashOutStatusText));
+            col.spawn(small_label("FISH MARKET", ui));
+            col.spawn((text("OPEN", &ui.display, 16.0, GOOD), CashOutStatusText));
             col.spawn((text("SEED 0", &ui.body, 9.0, BORDER), SeedText));
         });
     });
@@ -612,10 +612,10 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             col.spawn((text("—", &ui.display, 16.0, GOLD), CatchValueText));
         });
 
-        spawn_button(side, ui, "CASH OUT", "SPACE", CashOutButton);
-        spawn_button(side, ui, "CASH OUT ALL", "A", CashOutAllButton);
+        spawn_button(side, ui, "WALK TO MARKET", "SPACE", CashOutButton);
+        spawn_button(side, ui, "EVERYONE TO MARKET", "A", CashOutAllButton);
 
-        side.spawn((text("READY", &ui.body_bold, 11.0, GOOD), CooldownText));
+        side.spawn((text("Select an uncle to send them to market", &ui.body_bold, 11.0, BORDER), UncleStatusText));
         side.spawn(text("R throws back the cheapest fish", &ui.body, 10.0, BORDER));
 
         side.spawn(NodeBundle {

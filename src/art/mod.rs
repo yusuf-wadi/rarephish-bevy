@@ -6,6 +6,7 @@ pub mod fish;
 pub mod fishing;
 pub mod icons;
 pub mod lore;
+pub mod market;
 pub mod palette;
 pub mod pixel;
 pub mod raider;
@@ -47,6 +48,7 @@ pub struct WorldArt {
     /// Shrimp pond, two frames that swap on each harvest tick.
     pub pond_frames: [Handle<Image>; 2],
     pub raider: Handle<Image>,
+    pub market: Handle<Image>,
     pub portal: Handle<Image>,
 }
 
@@ -80,6 +82,7 @@ pub fn load_ui_assets(
         selection_bracket: images.add(fishing::selection_bracket()),
         pond_frames: shrimp::pond_frames().map(|frame| images.add(frame)),
         raider: images.add(raider::raider()),
+        market: images.add(market::stall()),
         portal: images.add(raider::portal()),
     });
 

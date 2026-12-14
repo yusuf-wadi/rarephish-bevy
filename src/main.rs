@@ -59,6 +59,7 @@ fn main() {
         .init_resource::<RaidDirector>()
         .init_resource::<DayNightCycle>()
         .init_resource::<FishDex>()
+        .init_resource::<TileGrid>()
         .init_resource::<art::fish::FishSprites>()
         .configure_sets(
             Update,
@@ -76,6 +77,7 @@ fn main() {
         .add_systems(Update, (
             gameplay::handle_board_click,  // hire, dig ponds, select uncles
             tilemap::regenerate_world_if_empty,
+            gameplay::sync_market_stall,
             gameplay::remove_fish_from_basket,
             ui::handle_uncle_selection,
             ui::uncle_hotkeys,
@@ -88,7 +90,7 @@ fn main() {
             day_night::day_night_cycle_system,
             gameplay::uncle_fishing_system,
             gameplay::fish_escape_system,
-            gameplay::cooldown_update_system,
+            gameplay::uncle_trip_system,
             gameplay::shrimp_production_system,
             gameplay::shrimp_price_system,
             gameplay::chum_buff_system,
@@ -124,6 +126,7 @@ fn main() {
             tilemap::update_day_tint,
             gameplay::update_uncle_badges,
             gameplay::update_selection_bracket,
+            gameplay::uncle_trip_visuals,
         ).in_set(GameSet::UiSync))
         .run();
 }

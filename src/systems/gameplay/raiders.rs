@@ -133,7 +133,7 @@ pub fn raider_movement_system(
     let step = RAIDER_SPEED * dt;
     for (entity, mut raider, mut transform, mut sprite) in raiders_q.iter_mut() {
         let target_pos = if let Ok(u) = uncles_q.get(raider.target) {
-            Some(tile_world_pos(u.x, u.y))
+            Some(u.pos)
         } else {
             ponds_q.get(raider.target).ok().map(|p| tile_world_pos(p.x, p.y))
         };

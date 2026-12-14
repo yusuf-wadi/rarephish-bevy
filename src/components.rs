@@ -24,11 +24,39 @@ pub enum TileType {
 #[derive(Component)]
 pub struct Uncle {
     pub uncle_type: UncleType,
+    /// Home tile: the coast spot this uncle fishes from.
     pub x: usize,
     pub y: usize,
     pub fishing_timer: Timer,
     pub basket: UncleBasket,
+    /// Fishing at home, or walking to / back from the Rare Fish Market.
+    pub trip: UncleTrip,
+    /// Tiles still to walk, next first.
+    pub path: Vec<IVec2>,
+    /// Where the uncle stands right now (tile-center coordinates).
+    pub pos: Vec2,
+    /// Which way they face while fishing (to restore after a trip).
+    pub faces_left: bool,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum UncleTrip {
+    #[default]
+    Fishing,
+    ToMarket,
+    Returning,
+}
+
+/// The Rare Fish Market stall on the map. Uncles walk here to cash out.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct MarketTile {
+    pub x: usize,
+    pub y: usize,
+}
+
+/// An uncle's rod, line and bobber; hidden while they walk.
+#[derive(Component)]
+pub struct RodOverlay;
 
 /// Individual uncle's fishing basket
 #[derive(Clone)]
@@ -106,6 +134,15 @@ impl UncleType {
             UncleType::Mongolian => "1",
             UncleType::Somali => "2",
             UncleType::Japanese => "3",
+        }
+    }
+
+    /// Walking speed on land, in tiles per second.
+    pub fn walk_speed(&self) -> f32 {
+        match self {
+            UncleType::Mongolian => 2.0,
+            UncleType::Somali => 2.6,
+            UncleType::Japanese => 1.7,
         }
     }
 
@@ -312,7 +349,7 @@ pub struct MultiplierText;
 pub struct SeedText;
 
 #[derive(Component)]
-pub struct CooldownText;
+pub struct UncleStatusText;
 
 #[derive(Component)]
 pub struct CatchValueText;
