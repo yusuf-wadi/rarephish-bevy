@@ -101,6 +101,24 @@ pub struct LoreEventEnded {
     pub event: crate::resources::ActiveLoreEvent,
 }
 
+/// Wind Maxers came through a rift.
+#[derive(Event, Clone, Debug)]
+pub struct RaidStartedEvent {
+    pub raiders: usize,
+}
+
+/// The player clicked a raider.
+#[derive(Event, Clone, Debug)]
+pub struct RaiderBonkedEvent {
+    pub raider: Entity,
+}
+
+/// A raider got its loot home.
+#[derive(Event, Clone, Debug)]
+pub struct RaiderEscapedEvent {
+    pub loot: String,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -116,6 +134,9 @@ impl Plugin for GameEventsPlugin {
             .add_event::<ChumDeployedEvent>()
             .add_event::<ChumBlockedEvent>()
             .add_event::<LoreEventStarted>()
-            .add_event::<LoreEventEnded>();
+            .add_event::<LoreEventEnded>()
+            .add_event::<RaidStartedEvent>()
+            .add_event::<RaiderBonkedEvent>()
+            .add_event::<RaiderEscapedEvent>();
     }
 }

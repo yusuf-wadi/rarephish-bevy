@@ -61,6 +61,20 @@ pub const GHOST_ARMY_CATCH_SPEED_MULT: f32 = 2.0;
 /// Rotterdam Coding Shrimp: the Index V3 price is pinned here.
 pub const ROTTERDAM_SHRIMP_PRICE: f32 = 80.0;
 
+// === Raiders (Wind Maxers from Dimension Z) ===
+pub const RAID_FIRST_SECONDS: f32 = 90.0;
+pub const RAID_COOLDOWN_MIN: f32 = 40.0;
+pub const RAID_COOLDOWN_MAX: f32 = 80.0;
+/// During a Zara Wind Maxing Storm the next raid comes this many times sooner,
+/// and each raid brings one extra raider.
+pub const RAID_STORM_SPEEDUP: f32 = 2.0;
+pub const RAIDER_SPEED: f32 = 70.0;
+/// Time a raider spends grabbing loot at its target: the window to bonk it.
+pub const RAIDER_STEAL_SECONDS: f32 = 1.5;
+pub const RAIDER_POND_TONS: f32 = 8.0;
+pub const RAIDER_BOUNTY: u32 = 15;
+pub const RAIDER_CLICK_RADIUS: f32 = 32.0;
+
 // === Modular fish ===
 // Part tables live in assets/data/fish_parts.ron.
 /// Gold value of a fish whose part multipliers are all 1.0.

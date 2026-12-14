@@ -105,6 +105,25 @@ fn small_label(value: &str, ui: &UiAssets) -> TextBundle {
 pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
     let ui = ui.into_inner();
     spawn_lore_banner(&mut commands, ui);
+    // Raid warning over the board, hidden until raiders show up.
+    commands
+        .spawn(NodeBundle {
+            style: Style {
+                position_type: PositionType::Absolute,
+                left: Val::Px(266.0),
+                top: Val::Px(112.0),
+                width: Val::Px(792.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn((
+                text("", &ui.display, 18.0, ALERT).with_background_color(BG.with_alpha(0.85)),
+                RaidAlertText,
+            ));
+        });
     commands
         .spawn(NodeBundle {
             style: Style {

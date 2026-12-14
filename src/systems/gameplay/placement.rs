@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use crate::components::{Fish, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
+use crate::components::{Fish, Raider, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
-use crate::events::ShrimpPondBuiltEvent;
+use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent};
 use crate::resources::{BuildSelection, GameState, SelectedBuild};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
@@ -135,7 +135,7 @@ fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
         && point.y <= center.y + half_size
 }
 
-/// Left click: select the uncle on that tile, hire the chosen uncle onto an
+/// Left click: bonk a raider, select the uncle on that tile, hire the chosen uncle onto an
 /// empty coast tile, or dig a shrimp pond on an empty steppe tile.
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
@@ -151,6 +151,8 @@ pub fn handle_board_click(
     selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
     mut pond_built: EventWriter<ShrimpPondBuiltEvent>,
+    raiders_q: Query<(Entity, &Transform), With<Raider>>,
+    mut bonked: EventWriter<RaiderBonkedEvent>,
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) {
         return;
@@ -160,6 +162,18 @@ pub fn handle_board_click(
     let (camera, camera_transform) = camera_q.single();
     let Some(cursor_position) = window.cursor_position() else { return };
     let Some(world_pos) = camera.viewport_to_world_2d(camera_transform, cursor_position) else { return };
+
+    // Raiders float above everything: a click on one is a bonk, nothing else.
+    if let Some((raider, _)) = raiders_q
+        .iter()
+        .filter(|(_, t)| t.translation.truncate().distance(world_pos) <= RAIDER_CLICK_RADIUS)
+        .min_by(|(_, a), (_, b)| {
+            a.translation.truncate().distance(world_pos).total_cmp(&b.translation.truncate().distance(world_pos))
+        })
+    {
+        bonked.send(RaiderBonkedEvent { raider });
+        return;
+    }
 
     let Some((tile, tile_transform)) = tiles_q
         .iter()

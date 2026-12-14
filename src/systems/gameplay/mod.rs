@@ -6,6 +6,7 @@
 //! - `escape`: per-frame escape rolls for basket fish
 //! - `shrimp`: pond harvests, Shrimp Index V3 price, futures and chum
 //! - `events_director`: lore events (Boot Crash, Wind Maxing, Ghost Army, Rotterdam Shrimp)
+//! - `raiders`: Wind Maxer raids from Dimension Z, bonked by clicking
 //! - `economy`: cash-outs, cooldown, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
 
@@ -16,6 +17,7 @@ pub mod fishdex;
 pub mod fishing;
 pub mod notifications;
 pub mod placement;
+pub mod raiders;
 pub mod shrimp;
 
 pub use economy::*;
@@ -25,4 +27,5 @@ pub use fishdex::*;
 pub use fishing::*;
 pub use notifications::*;
 pub use placement::*;
+pub use raiders::*;
 pub use shrimp::*;

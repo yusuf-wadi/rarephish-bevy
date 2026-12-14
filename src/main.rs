@@ -51,6 +51,7 @@ fn main() {
         .init_resource::<SelectedBuild>()
         .init_resource::<ShrimpMarket>()
         .init_resource::<LoreEventDirector>()
+        .init_resource::<RaidDirector>()
         .init_resource::<DayNightCycle>()
         .init_resource::<FishDex>()
         .init_resource::<art::fish::FishSprites>()
@@ -86,12 +87,14 @@ fn main() {
             gameplay::shrimp_price_system,
             gameplay::chum_buff_system,
             gameplay::lore_event_director_system,
+            (gameplay::raid_director_system, gameplay::raider_movement_system).chain(),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
                 gameplay::cash_out_selected_uncle,
                 gameplay::cash_out_all_uncles,
                 gameplay::update_fishdex_system,
+                gameplay::handle_raider_bonks,
             ),
             gameplay::log_gameplay_events,
         ).chain().in_set(GameSet::EventsAndResolution))
@@ -105,6 +108,10 @@ fn main() {
             ui::update_shrimp_market_ui,
             ui::update_lore_banner,
             tilemap::update_lore_tint,
+            gameplay::close_raid_portals,
+            gameplay::spin_raid_portals,
+            gameplay::float_text_system,
+            gameplay::update_raid_alert,
             day_night::update_day_night_ui,
             tilemap::update_day_tint,
             gameplay::update_uncle_badges,

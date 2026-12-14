@@ -310,7 +310,7 @@ impl ActiveLoreEvent {
         match self {
             ActiveLoreEvent::None => "The Caspian is quiet. Something is always brewing.",
             ActiveLoreEvent::BootMarketCrash => "Everyone sold their boots at once. Fish cash-outs pay 50%.",
-            ActiveLoreEvent::ZaraWindMaxingStorm => "Gale-force winds. Uncles fish 40% slower, fish slip away 15% more.",
+            ActiveLoreEvent::ZaraWindMaxingStorm => "Gale-force winds. Uncles 40% slower, escapes +15%, Wind Maxers raid 2x as often.",
             ActiveLoreEvent::GhostArmyCounterattack => "Spectral reinforcements hold the shore. Uncles fish 2x faster.",
             ActiveLoreEvent::RotterdamCodingShrimp => "Shrimp learned to code. Index V3 pinned at 80 g/t, sell now!",
         }
@@ -364,5 +364,17 @@ impl LoreEventDirector {
         } else {
             self.event_timer.remaining_secs()
         }
+    }
+}
+
+/// Times the Wind Maxer raids.
+#[derive(Resource)]
+pub struct RaidDirector {
+    pub next_raid: Timer,
+}
+
+impl Default for RaidDirector {
+    fn default() -> Self {
+        Self { next_raid: Timer::from_seconds(RAID_FIRST_SECONDS, TimerMode::Once) }
     }
 }

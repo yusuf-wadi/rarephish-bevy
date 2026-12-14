@@ -457,3 +457,44 @@ pub struct LoreTint;
 /// "Saved" / "Loaded" line in the hire panel.
 #[derive(Component)]
 pub struct SaveStatusText;
+
+/// What a raider is carrying home.
+#[derive(Clone, Debug)]
+pub enum RaiderLoot {
+    Nothing,
+    /// A fish lifted from an uncle's basket.
+    Fish { fish: Fish, from: Entity },
+    /// Biomass skimmed off the Shrimp Market.
+    Tons(f32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RaiderState {
+    Approaching,
+    Stealing(Timer),
+    Fleeing,
+}
+
+/// A Wind Maxer drifting in from Dimension Z to rob an uncle or a pond.
+/// Floats over water and land alike; click it to bonk it.
+#[derive(Component, Debug)]
+pub struct Raider {
+    pub target: Entity,
+    pub pos: Vec2,
+    pub home: Vec2,
+    pub state: RaiderState,
+    pub loot: RaiderLoot,
+    pub bob_phase: f32,
+}
+
+/// The rift a raider came through; it closes when that raider is gone.
+#[derive(Component)]
+pub struct RaidPortal(pub Entity);
+
+/// "+15g" style text that drifts up and fades.
+#[derive(Component)]
+pub struct FloatText(pub Timer);
+
+/// Warning line over the board while raiders are out.
+#[derive(Component)]
+pub struct RaidAlertText;

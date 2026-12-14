@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use crate::events::{
     CashOutBlockedEvent, CashOutEvent, CashOutScope, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
-    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, ShrimpPondBuiltEvent, ShrimpSoldEvent,
+    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, RaidStartedEvent, RaiderEscapedEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
 };
 
 /// Prints the same console messages the game always has, now driven by events.
@@ -18,7 +18,15 @@ pub fn log_gameplay_events(
     mut chum_blocked: EventReader<ChumBlockedEvent>,
     mut lore_started: EventReader<LoreEventStarted>,
     mut lore_ended: EventReader<LoreEventEnded>,
+    mut raids: EventReader<RaidStartedEvent>,
+    mut raider_escapes: EventReader<RaiderEscapedEvent>,
 ) {
+    for ev in raids.read() {
+        println!("🌀 A rift opens: {} Wind Maxer(s) from Dimension Z incoming!", ev.raiders);
+    }
+    for ev in raider_escapes.read() {
+        println!("🌀 A Wind Maxer got away with {}", ev.loot);
+    }
     for ev in lore_started.read() {
         println!("⚡ {}: {}", ev.event.title(), ev.event.detail());
     }

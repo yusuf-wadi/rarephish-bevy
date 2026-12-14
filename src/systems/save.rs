@@ -9,7 +9,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 use crate::art::{palette, UiAssets, WorldArt};
-use crate::components::{Fish, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
+use crate::components::{Fish, RaidPortal, Raider, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
 use crate::constants::*;
 use crate::resources::{
     ActiveLoreEvent, DayNightCycle, FishDex, GameState, LoreEventDirector, ShrimpMarket, WorldSeed,
@@ -196,7 +196,10 @@ pub fn apply_pending_load(
     ui: Res<UiAssets>,
     world_art: Res<WorldArt>,
     mut state: ParamSet<(ResMut<GameState>, ResMut<DayNightCycle>, ResMut<FishDex>, ResMut<ShrimpMarket>, ResMut<LoreEventDirector>)>,
-    old_q: Query<Entity, Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>)>>,
+    old_q: Query<
+        Entity,
+        Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>, With<Raider>, With<RaidPortal>)>,
+    >,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
 ) {
     let Some(pending) = pending else { return };
