@@ -6,6 +6,7 @@ pub mod fish;
 pub mod fishing;
 pub mod icons;
 pub mod lore;
+pub mod courier;
 pub mod market;
 pub mod palette;
 pub mod pixel;
@@ -49,6 +50,9 @@ pub struct WorldArt {
     pub pond_frames: [Handle<Image>; 2],
     pub raider: Handle<Image>,
     pub market: Handle<Image>,
+    pub horse: Handle<Image>,
+    pub stable: Handle<Image>,
+    pub road: Handle<Image>,
     pub portal: Handle<Image>,
 }
 
@@ -83,6 +87,9 @@ pub fn load_ui_assets(
         pond_frames: shrimp::pond_frames().map(|frame| images.add(frame)),
         raider: images.add(raider::raider()),
         market: images.add(market::hall()),
+        horse: images.add(courier::horse()),
+        stable: images.add(courier::stable()),
+        road: images.add(courier::road()),
         portal: images.add(raider::portal()),
     });
 

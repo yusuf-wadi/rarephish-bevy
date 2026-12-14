@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use crate::components::{CashOutAllButton, CashOutButton, MarketTile, SelectedUncleMarker, ShrimpPond, Uncle, UncleState};
 use crate::events::{CashOutBlockedEvent, CashOutBlockedReason, FishDiscardedEvent, HaulDispatchedEvent};
-use crate::resources::{LandLease, TileGrid};
+use crate::resources::{LandLease, Roads, TileGrid};
 use super::market::send_to_market;
 
 /// Remove lowest value fish from selected uncle's basket (R key)
@@ -44,6 +44,7 @@ pub fn cash_out_selected_uncle(
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
     lease: Res<LandLease>,
+    roads: Res<Roads>,
     mut blocked_events: EventWriter<CashOutBlockedEvent>,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
@@ -65,7 +66,7 @@ pub fn cash_out_selected_uncle(
             }
             None => {
                 let fish_count = uncle.basket.fish.len();
-                if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
+                if send_to_market(&mut uncle, &grid, market, &ponds, &roads, &lease) {
                     dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
                 }
             }
@@ -82,6 +83,7 @@ pub fn cash_out_all_uncles(
     ponds_q: Query<&ShrimpPond>,
     grid: Res<TileGrid>,
     lease: Res<LandLease>,
+    roads: Res<Roads>,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
 ) {
     let clicked = button_q.iter().any(|i| *i == Interaction::Pressed);
@@ -92,7 +94,7 @@ pub fn cash_out_all_uncles(
     let ponds = pond_tiles(&ponds_q);
     for (entity, mut uncle) in uncles_q.iter_mut() {
         let fish_count = uncle.basket.fish.len();
-        if send_to_market(&mut uncle, &grid, market, &ponds, &lease) {
+        if send_to_market(&mut uncle, &grid, market, &ponds, &roads, &lease) {
             dispatched.send(HaulDispatchedEvent { uncle: entity, fish_count });
         }
     }

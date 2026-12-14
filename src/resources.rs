@@ -129,6 +129,10 @@ pub enum BuildSelection {
     Uncle(UncleType),
     /// Dig a shrimp pond on a steppe tile.
     ShrimpPond,
+    /// Paint Steppe Road tiles (hold and sweep).
+    Road,
+    /// Build a 5G Horse stable on a steppe tile.
+    Stable,
 }
 
 #[derive(Resource)]
@@ -465,3 +469,7 @@ pub fn lease_bounds(level: usize) -> (UVec2, UVec2) {
 /// None lets it pick the most central steppe.
 #[derive(Resource, Default, Debug)]
 pub struct MarketSite(pub Option<IVec2>);
+
+/// Paved Steppe Road tiles: cheaper to path over, faster to travel.
+#[derive(Resource, Default, Debug, Clone)]
+pub struct Roads(pub HashSet<IVec2>);

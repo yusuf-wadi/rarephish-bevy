@@ -43,12 +43,21 @@ pub struct Uncle {
     pub slot: u8,
     /// Emergency Sprint: 2x to market, basket held tight, burnout after.
     pub sprinting: bool,
+    /// Mongolian Fishing Boots level (0 = barefoot).
+    pub boots: u8,
+    /// A 5G Horse is on its way to collect this basket.
+    pub awaiting_courier: bool,
 }
 
 impl Uncle {
     /// Where this uncle stands while fishing.
     pub fn home_pos(&self) -> Vec2 {
         crate::systems::tilemap::tile_world_pos(self.x, self.y) + crew_offset(self.slot)
+    }
+
+    /// Walking speed in tiles per second, boots included.
+    pub fn walk_speed(&self) -> f32 {
+        self.uncle_type.walk_speed() * (1.0 + self.boots as f32 * crate::constants::BOOTS_SPEED_STEP)
     }
 
     /// True if any fish in the basket is about to break free.
@@ -698,6 +707,10 @@ pub enum TileAction {
     LeaseRing,
     /// Move the market hall so its lower-left tile is here.
     MoveMarket,
+    BuildStable,
+    PaveRoad,
+    /// Buy the next level of Mongolian Fishing Boots for this uncle.
+    Boots(Entity),
 }
 
 #[derive(Component)]

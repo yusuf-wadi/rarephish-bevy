@@ -10,6 +10,7 @@ use crate::constants::*;
 use crate::events::{FishDiscardedEvent, HaulDispatchedEvent, LandLeasedEvent, ShrimpPondBuiltEvent, TileActionEvent, UncleWokenEvent};
 use crate::resources::{GameState, LandLease, Pointer, TileGrid, TileMenu};
 use crate::systems::gameplay::{
+    can_pave, spawn_road, try_build_stable, Stable,
     crew_slots, market_fits, send_to_market, spawn_market, start_sprint, tile_taken, try_dig_pond, try_hire, uncle_at, wake_uncle,
 };
 
@@ -89,6 +90,12 @@ struct MenuCtx<'a> {
     pond: Option<&'a ShrimpPond>,
     /// Nobody is walking to or from the market (it can't move under them).
     road_clear: bool,
+    /// This tile could take a road.
+    pavable: bool,
+    /// This tile is already paved.
+    roads_here: bool,
+    /// A stable stands here.
+    stable_here: bool,
 }
 
 /// The entries a tile offers right now.
@@ -122,6 +129,14 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
             can_sprint(uncle).then_some(TileAction::Sprint(e)),
         ));
         list.push(Entry("Let cheapest fish go".into(), String::new(), has_fish.then_some(TileAction::LetGoCheapest(e))));
+        match BOOTS_COSTS.get(uncle.boots as usize) {
+            Some(&cost) => list.push(Entry(
+                format!("Fishing Boots Lv {}", uncle.boots + 1),
+                format!("{cost}g"),
+                (ctx.gold >= cost).then_some(TileAction::Boots(e)),
+            )),
+            None => list.push(Entry("Fishing Boots maxed".into(), format!("+{:.0}%", BOOTS_COSTS.len() as f32 * BOOTS_SPEED_STEP * 100.0), None)),
+        }
         match uncle.mood {
             UncleMood::Dozing => list.push(Entry("Wake up".into(), "2x 10s".into(), Some(TileAction::Wake(e)))),
             UncleMood::Burnout(s) => list.push(Entry("Burnt out".into(), format!("{:.0}s", s.ceil()), None)),
@@ -143,6 +158,9 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
     if ctx.market.is_some_and(|m| m.covers(x, y)) {
         return ("RARE FISH MARKET".into(), vec![Entry("Drag uncles here to sell".into(), String::new(), None)]);
     }
+    if ctx.stable_here {
+        return ("5G HORSE STABLE".into(), vec![Entry("One horse: collects hauls 3x faster".into(), String::new(), None)]);
+    }
     if let Some(pond) = ctx.pond {
         return (
             "SHRIMP POND".into(),
@@ -150,13 +168,16 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         );
     }
     match ctx.grid.at(x as i32, y as i32) {
-        Some(TileType::CoastalLand) if !ctx.taken => (
-            "COAST · CREW 0/3".into(),
-            UncleType::ALL
+        Some(TileType::CoastalLand) if !ctx.taken => {
+            let mut list: Vec<Entry> = UncleType::ALL
                 .iter()
                 .map(|&u| Entry(format!("Hire {}", u.name()), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::Hire(u))))
-                .collect(),
-        ),
+                .collect();
+            if ctx.pavable {
+                list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
+            }
+            ("COAST · CREW 0/3".into(), list)
+        }
         Some(TileType::InlandLand) if !ctx.taken => {
             let mut list = vec![Entry(
                 "Dig shrimp pond".into(),
@@ -172,8 +193,17 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                     (ctx.gold >= MARKET_MOVE_COST && ctx.road_clear).then_some(TileAction::MoveMarket),
                 ));
             }
+            list.push(Entry(
+                "Build 5G Horse stable".into(),
+                format!("{HORSE_STABLE_COST}g"),
+                (ctx.gold >= HORSE_STABLE_COST).then_some(TileAction::BuildStable),
+            ));
+            if ctx.pavable {
+                list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
+            }
             ("STEPPE".into(), list)
         }
+        Some(_) if ctx.roads_here => ("STEPPE ROAD".into(), vec![Entry("Paved: horses 1.5x, uncles 1.25x".into(), String::new(), None)]),
         Some(TileType::Water) => ("CASPIAN WATER".into(), vec![Entry("Nothing to build on water".into(), String::new(), None)]),
         _ => ("".into(), vec![]),
     }
@@ -197,6 +227,7 @@ pub fn rebuild_tile_menu(
     grid: Res<TileGrid>,
     game_state: Res<GameState>,
     lease: Res<LandLease>,
+    (roads, stables_q): (Res<crate::resources::Roads>, Query<&Stable>),
     old: Query<Entity, With<TileMenuRoot>>,
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
@@ -218,10 +249,13 @@ pub fn rebuild_tile_menu(
         lease: &lease,
         gold: game_state.gold,
         uncles: &uncles,
-        taken: tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y),
+        taken: tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y),
         market: market_q.get_single().ok().copied(),
         pond: ponds_q.iter().find(|p| p.x == x && p.y == y),
         road_clear: uncles.iter().all(|(_, u)| u.state == UncleState::Fishing),
+        pavable: can_pave(&grid, &lease, &roads, &(ponds_q.to_readonly(), market_q.to_readonly(), stables_q.to_readonly()), tile.as_ivec2()),
+        roads_here: roads.0.contains(&tile.as_ivec2()),
+        stable_here: stables_q.iter().any(|s| s.x == x && s.y == y),
     };
     let (title, entries) = entries_for(tile, world, &ctx);
     if entries.is_empty() {
@@ -329,6 +363,7 @@ pub fn apply_tile_actions(
     market_q: Query<&MarketTile>,
     market_entities: Query<(Entity, &MarketTile)>,
     mut lease: ResMut<LandLease>,
+    (mut roads, stables_q): (ResMut<crate::resources::Roads>, Query<&Stable>),
     (mut pond_built, mut dispatched, mut woken, mut discarded, mut leased): (
         EventWriter<ShrimpPondBuiltEvent>,
         EventWriter<HaulDispatchedEvent>,
@@ -353,9 +388,9 @@ pub fn apply_tile_actions(
                     let fish_count = uncle.basket.fish.len();
                     let was_fishing = uncle.state == UncleState::Fishing;
                     let went = if matches!(ev.action, TileAction::Sprint(_)) {
-                        start_sprint(&mut uncle, &grid, market, &ponds, &lease)
+                        start_sprint(&mut uncle, &grid, market, &ponds, &roads, &lease)
                     } else {
-                        send_to_market(&mut uncle, &grid, market, &ponds, &lease)
+                        send_to_market(&mut uncle, &grid, market, &ponds, &roads, &lease)
                     };
                     if went && was_fishing {
                         dispatched.send(HaulDispatchedEvent { uncle: e, fish_count });
@@ -405,8 +440,30 @@ pub fn apply_tile_actions(
                 let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
                 let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y);
             }
+            TileAction::BuildStable => {
+                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
+                let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y);
+            }
+            TileAction::PaveRoad => {
+                let at = IVec2::new(x as i32, y as i32);
+                let ok = can_pave(&grid, &lease, &roads, &(ponds_q.to_readonly(), market_q.to_readonly(), stables_q.to_readonly()), at);
+                if ok && game_state.gold >= ROAD_COST {
+                    game_state.gold -= ROAD_COST;
+                    spawn_road(&mut commands, &world_art, &mut roads, at);
+                }
+            }
+            TileAction::Boots(e) => {
+                if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
+                    if let Some(&cost) = BOOTS_COSTS.get(uncle.boots as usize) {
+                        if game_state.gold >= cost {
+                            game_state.gold -= cost;
+                            uncle.boots += 1;
+                        }
+                    }
+                }
+            }
             TileAction::DigPond => {
-                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, x, y);
+                let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
                 let _ = try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built);
             }
         }
@@ -432,11 +489,25 @@ mod tests {
             mood,
             slot: 0,
             sprinting: false,
+            boots: 0,
+            awaiting_courier: false,
         }
     }
 
     fn ctx<'a>(grid: &'a TileGrid, lease: &'a LandLease, gold: u32, uncles: &'a [(Entity, &'a Uncle)], taken: bool) -> MenuCtx<'a> {
-        MenuCtx { grid, lease, gold, uncles, taken, market: None::<MarketTile>, pond: None, road_clear: true }
+        MenuCtx {
+            grid,
+            lease,
+            gold,
+            uncles,
+            taken,
+            market: None::<MarketTile>,
+            pond: None,
+            road_clear: true,
+            pavable: false,
+            roads_here: false,
+            stable_here: false,
+        }
     }
 
     fn full_grid(t: TileType) -> TileGrid {

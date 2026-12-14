@@ -45,6 +45,10 @@ pub struct SaveGame {
     /// Lower-left tile of the market hall.
     #[serde(default)]
     pub market_at: Option<(usize, usize)>,
+    #[serde(default)]
+    pub roads: Vec<(i32, i32)>,
+    #[serde(default)]
+    pub stables: Vec<(usize, usize)>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -79,6 +83,8 @@ pub struct UncleSave {
     pub basket: Vec<Fish>,
     #[serde(default)]
     pub slot: u8,
+    #[serde(default)]
+    pub boots: u8,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -153,7 +159,12 @@ pub fn save_load_hotkeys(
     uncles_q: Query<&Uncle>,
     ponds_q: Query<&ShrimpPond>,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
-    extra: (Res<crate::resources::LandLease>, Query<&crate::components::MarketTile>),
+    extra: (
+        Res<crate::resources::LandLease>,
+        Query<&crate::components::MarketTile>,
+        Res<crate::resources::Roads>,
+        Query<&crate::systems::gameplay::Stable>,
+    ),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
         let mut signatures: Vec<String> = fishdex.discovered_signatures.iter().cloned().collect();
@@ -187,7 +198,7 @@ pub fn save_load_hotkeys(
             },
             uncles: uncles_q
                 .iter()
-                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone(), slot: u.slot })
+                .map(|u| UncleSave { uncle_type: u.uncle_type, x: u.x, y: u.y, basket: u.basket.fish.clone(), slot: u.slot, boots: u.boots })
                 .collect(),
             ponds: ponds_q
                 .iter()
@@ -195,6 +206,12 @@ pub fn save_load_hotkeys(
                 .collect(),
             lease_level: extra.0.level,
             market_at: extra.1.get_single().ok().map(|m| (m.x, m.y)),
+            roads: {
+                let mut r: Vec<(i32, i32)> = extra.2 .0.iter().map(|p| (p.x, p.y)).collect();
+                r.sort();
+                r
+            },
+            stables: extra.3.iter().map(|s| (s.x, s.y)).collect(),
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -229,7 +246,12 @@ pub fn apply_pending_load(
         Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>, With<Raider>, With<RaidPortal>)>,
     >,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
-    (mut lease, mut site): (ResMut<crate::resources::LandLease>, ResMut<crate::resources::MarketSite>),
+    (mut lease, mut site, mut roads): (
+        ResMut<crate::resources::LandLease>,
+        ResMut<crate::resources::MarketSite>,
+        ResMut<crate::resources::Roads>,
+    ),
+    extras_q: Query<Entity, Or<(With<crate::systems::gameplay::Stable>, With<crate::systems::gameplay::Courier>, With<crate::systems::gameplay::RoadTile>)>>,
 ) {
     let Some(pending) = pending else { return };
     let save = pending.0.clone();
@@ -239,6 +261,16 @@ pub fn apply_pending_load(
         commands.entity(e).despawn_recursive();
     }
 
+    for e in extras_q.iter() {
+        commands.entity(e).despawn_recursive();
+    }
+    roads.0.clear();
+    for &(x, y) in &save.roads {
+        crate::systems::gameplay::spawn_road(&mut commands, &world_art, &mut roads, IVec2::new(x, y));
+    }
+    for &(x, y) in &save.stables {
+        crate::systems::gameplay::spawn_stable(&mut commands, &world_art, &ui, x, y);
+    }
     lease.level = save.lease_level.min(crate::constants::LEASE_RINGS.len() - 1);
     site.0 = save.market_at.map(|(x, y)| IVec2::new(x as i32, y as i32));
 
@@ -259,7 +291,7 @@ pub fn apply_pending_load(
             x >= 0 && y >= 0 && in_bounds(x as usize, y as usize) && tiles[y as usize][x as usize] == TileType::Water
         };
         let facing = choose_facing(u.x, u.y, is_water);
-        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot);
+        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot, u.boots);
     }
     for p in &save.ponds {
         if !in_bounds(p.x, p.y) {
@@ -341,7 +373,9 @@ mod tests {
                 cooldown_total: 60.0,
                 cooldown_elapsed: 60.0,
             },
-            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![], slot: 1 }],
+            uncles: vec![UncleSave { uncle_type: UncleType::Somali, x: 3, y: 4, basket: vec![], slot: 1, boots: 2 }],
+            roads: vec![(4, 4), (5, 4)],
+            stables: vec![(6, 6)],
             lease_level: 1,
             market_at: Some((20, 14)),
             ponds: vec![PondSave { x: 7, y: 8, euro_shrimp_units: 1 }],

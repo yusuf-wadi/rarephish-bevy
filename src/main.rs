@@ -66,6 +66,7 @@ fn main() {
         .init_resource::<TileMenu>()
         .init_resource::<LandLease>()
         .init_resource::<MarketSite>()
+        .init_resource::<Roads>()
         .configure_sets(
             Update,
             (
@@ -92,6 +93,7 @@ fn main() {
                 tile_menu::tile_menu_input,     // right-click menu
             ).chain(),
             tile_menu::lease_hotkey,
+            gameplay::paint_roads,
             catch_feed::fishdex_hotkey,
             tilemap::regenerate_world_if_empty,
             gameplay::sync_market_stall,
@@ -109,6 +111,7 @@ fn main() {
             gameplay::uncle_fishing_system,
             gameplay::fish_escape_system,
             gameplay::uncle_trip_system,
+            gameplay::courier_system,
             gameplay::shrimp_production_system,
             gameplay::shrimp_price_system,
             gameplay::chum_buff_system,
@@ -123,6 +126,7 @@ fn main() {
                 gameplay::handle_raider_bonks,
                 tile_menu::apply_tile_actions,
             ),
+            gameplay::assign_couriers,
             gameplay::log_gameplay_events,
         ).chain().in_set(GameSet::EventsAndResolution))
         .add_systems(Update, (
@@ -157,6 +161,7 @@ fn main() {
             catch_feed::attach_halos,
             catch_feed::update_halos,
             catch_feed::sync_fishdex_overlay,
+            gameplay::courier_visuals,
         ).in_set(GameSet::UiSync))
         .run();
 }
