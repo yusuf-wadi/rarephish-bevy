@@ -2,6 +2,7 @@
 //! fonts and textures the UI shares.
 
 pub mod canvas;
+pub mod fish;
 pub mod fishing;
 pub mod icons;
 pub mod palette;
