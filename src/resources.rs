@@ -12,7 +12,6 @@ pub struct GameState {
     pub fish_count: u32,
     pub gold: u32,
     pub multiplier: f32,
-    pub cash_out_cooldown: f32,  // Small cooldown to prevent spam clicks
 }
 
 impl Default for GameState {
@@ -21,7 +20,6 @@ impl Default for GameState {
             fish_count: 0,
             gold: STARTING_GOLD,
             multiplier: 1.0,
-            cash_out_cooldown: 0.0,
         }
     }
 }
@@ -33,8 +31,6 @@ pub struct DayNightCycle {
     pub day_progress: f32,         // 0.0 to 1.0 (0 = midnight, 0.5 = noon)
     pub day_number: u32,           // Current day count
     pub is_day: bool,              // true = day, false = night
-    pub cashouts_remaining: u32,   // Cash-outs left this day
-    pub max_cashouts_per_day: u32, // Upgradeable limit
 }
 
 impl Default for DayNightCycle {
@@ -44,8 +40,6 @@ impl Default for DayNightCycle {
             day_progress: DAY_START_TIME,  // Start at morning
             day_number: 1,
             is_day: true,
-            cashouts_remaining: STARTING_CASHOUTS_PER_DAY,
-            max_cashouts_per_day: STARTING_CASHOUTS_PER_DAY,
         }
     }
 }
@@ -92,10 +86,9 @@ impl DayNightCycle {
         }
     }
 
-    /// Resets cash-outs for new day
+    /// Rolls over to the next day.
     pub fn new_day(&mut self) {
         self.day_number += 1;
-        self.cashouts_remaining = self.max_cashouts_per_day;
     }
 }
 
@@ -108,8 +101,8 @@ pub struct WorldSeed {
 
 impl Default for WorldSeed {
     fn default() -> Self {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let seed = bevy::utils::SystemTime::now()
+            .duration_since(bevy::utils::SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         Self {
@@ -121,8 +114,8 @@ impl Default for WorldSeed {
 
 impl WorldSeed {
     pub fn new_seed(&mut self) {
-        self.seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        self.seed = bevy::utils::SystemTime::now()
+            .duration_since(bevy::utils::SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
@@ -310,7 +303,7 @@ impl ActiveLoreEvent {
         match self {
             ActiveLoreEvent::None => "The Caspian is quiet. Something is always brewing.",
             ActiveLoreEvent::BootMarketCrash => "Everyone sold their boots at once. Fish cash-outs pay 50%.",
-            ActiveLoreEvent::ZaraWindMaxingStorm => "Gale-force winds. Uncles fish 40% slower, fish slip away 15% more.",
+            ActiveLoreEvent::ZaraWindMaxingStorm => "Gale-force winds. Uncles 40% slower, escapes +15%, Wind Maxers raid 2x as often.",
             ActiveLoreEvent::GhostArmyCounterattack => "Spectral reinforcements hold the shore. Uncles fish 2x faster.",
             ActiveLoreEvent::RotterdamCodingShrimp => "Shrimp learned to code. Index V3 pinned at 80 g/t, sell now!",
         }
@@ -366,3 +359,19 @@ impl LoreEventDirector {
         }
     }
 }
+
+/// Times the Wind Maxer raids.
+#[derive(Resource)]
+pub struct RaidDirector {
+    pub next_raid: Timer,
+}
+
+impl Default for RaidDirector {
+    fn default() -> Self {
+        Self { next_raid: Timer::from_seconds(RAID_FIRST_SECONDS, TimerMode::Once) }
+    }
+}
+
+/// The map's tile types, kept for pathfinding.
+#[derive(Resource, Default, Clone)]
+pub struct TileGrid(pub Vec<Vec<crate::components::TileType>>);

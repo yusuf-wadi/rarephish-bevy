@@ -6,20 +6,34 @@ use crate::components::*;
 use crate::data_loader::PartCatalog;
 use crate::constants::*;
 use crate::resources::{
-    ActiveLoreEvent, BuildSelection, DayNightCycle, FishDex, GameState, LoreEventDirector, SelectedBuild, ShrimpMarket,
+    ActiveLoreEvent, BuildSelection, FishDex, GameState, LoreEventDirector, SelectedBuild, ShrimpMarket,
     WorldSeed,
 };
 
-/// Top bar numbers, seed and cooldown line.
+/// What the selected uncle is up to, for the line under the cash-out buttons.
+fn uncle_status(uncle: Option<&Uncle>) -> (String, Color) {
+    match uncle {
+        None => ("Select an uncle to send them to market".into(), BORDER),
+        Some(u) => match u.trip {
+            UncleTrip::ToMarket => (format!("Walking to market · fish safe · {} tiles", u.path.len()), GOLD),
+            UncleTrip::Returning => (format!("Heading home · {} tiles", u.path.len()), TEXT_MUTED),
+            UncleTrip::Fishing if u.basket.fish.is_empty() => ("Fishing · basket empty".into(), TEXT_MUTED),
+            UncleTrip::Fishing => ("Ready to walk to market".into(), GOOD),
+        },
+    }
+}
+
+/// Top bar numbers, seed and the selected uncle's status line.
 pub fn update_ui_system(
     game_state: Res<GameState>,
     world_seed: Res<WorldSeed>,
+    selected_q: Query<&Uncle, With<SelectedUncleMarker>>,
     mut texts: ParamSet<(
         Query<&mut Text, With<FishCountText>>,
         Query<&mut Text, With<GoldCountText>>,
         Query<&mut Text, With<MultiplierText>>,
         Query<&mut Text, With<SeedText>>,
-        Query<&mut Text, With<CooldownText>>,
+        Query<&mut Text, With<UncleStatusText>>,
     )>,
 ) {
     if let Ok(mut t) = texts.p0().get_single_mut() {
@@ -35,13 +49,11 @@ pub fn update_ui_system(
         t.sections[0].value = format!("SEED {}", world_seed.seed);
     }
     if let Ok(mut t) = texts.p4().get_single_mut() {
-        if game_state.cash_out_cooldown > 0.0 {
-            t.sections[0].value = format!("COOLDOWN {:.0}s", game_state.cash_out_cooldown.ceil());
-            t.sections[0].style.color = ALERT;
-        } else {
-            t.sections[0].value = "READY".to_string();
-            t.sections[0].style.color = GOOD;
+        let (value, color) = uncle_status(selected_q.get_single().ok());
+        if t.sections[0].value != value {
+            t.sections[0].value = value;
         }
+        t.sections[0].style.color = color;
     }
 }
 
@@ -72,36 +84,42 @@ fn ui_text(value: impl Into<String>, font: &Handle<Font>, size: f32, color: Colo
     TextBundle::from_section(value, TextStyle { font: font.clone(), font_size: size, color })
 }
 
-/// Escape chance per second, scaled to fill the risk bar. 0.3/s or more reads as full.
+/// Escape chance per second, scaled to fill the risk bar. 4%/s or more reads as full.
 fn risk_fraction(fish: &Fish) -> f32 {
-    (fish.calculate_escape_chance() / 0.3).clamp(0.04, 1.0)
+    (fish.calculate_escape_chance() / 0.04).clamp(0.04, 1.0)
 }
 
-/// Rebuilds the fish cards for the selected uncle whenever their basket changes.
+/// Rebuilds the fish cards for the selected uncle when the basket's contents
+/// change (a catch, an escape, a release, a cash-out, another uncle selected).
+/// Risk bars move every frame, so `update_risk_bars` fills those in place.
+#[allow(clippy::too_many_arguments)]
 pub fn update_basket_display(
-    uncles_q: Query<&Uncle, With<SelectedUncleMarker>>,
-    changed_q: Query<(), (With<SelectedUncleMarker>, Changed<Uncle>)>,
-    removed: RemovedComponents<SelectedUncleMarker>,
+    uncles_q: Query<(Entity, &Uncle), With<SelectedUncleMarker>>,
     ui: Res<UiAssets>,
     mut commands: Commands,
     basket_container: Query<Entity, With<UncleBasketDisplay>>,
     existing_entries: Query<Entity, With<FishFeedEntry>>,
     mut title_q: Query<&mut Text, With<BasketTitleText>>,
-    mut initialized: Local<bool>,
+    mut shown: Local<Option<String>>,
     mut sprites: ResMut<FishSprites>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let selection_lost = !removed.is_empty() && uncles_q.is_empty();
-    if changed_q.is_empty() && !selection_lost && *initialized {
+    // What the panel shows: which uncle, and which fish in which order.
+    let key = match uncles_q.get_single() {
+        Ok((e, u)) => format!("{e:?}|{}|{}", u.basket.capacity, u.basket.fish.iter().map(|f| f.signature.as_str()).collect::<Vec<_>>().join(",")),
+        Err(_) => "none".to_string(),
+    };
+    if shown.as_deref() == Some(key.as_str()) {
         return;
     }
-    *initialized = true;
+    *shown = Some(key);
+    let selected = uncles_q.get_single().ok().map(|(_, u)| u);
     let Ok(container) = basket_container.get_single() else { return };
     for entry in existing_entries.iter() {
         commands.entity(entry).despawn_recursive();
     }
 
-    let Ok(uncle) = uncles_q.get_single() else {
+    let Some(uncle) = selected else {
         if let Ok(mut title) = title_q.get_single_mut() {
             title.sections[0].value = "BASKET".to_string();
             title.sections[0].style.color = TEXT_MUTED;
@@ -132,7 +150,7 @@ pub fn update_basket_display(
         return;
     }
 
-    for fish in uncle.basket.fish.iter() {
+    for (index, fish) in uncle.basket.fish.iter().enumerate() {
         let rarity = fish.rarity.color();
         let sprite = sprites.get_or_render(fish, &mut images);
         commands.entity(container).with_children(|parent| {
@@ -210,19 +228,45 @@ pub fn update_basket_display(
                             row.spawn(ui_text(tier, &ui.body, 10.0, rarity));
                             row.spawn(ui_text(format!("{}g", fish.value), &ui.display, 16.0, GOLD));
                         });
-                        // Escape risk bar
+                        // Escape risk bar, and the button to let this fish go
                         col.spawn(NodeBundle {
-                            style: Style { height: Val::Px(5.0), ..default() },
-                            background_color: BG.into(),
-                            border_radius: BorderRadius::all(Val::Px(3.0)),
+                            style: Style { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() },
                             ..default()
                         })
-                        .with_children(|bar| {
-                            bar.spawn(NodeBundle {
-                                style: Style { width: Val::Percent(risk_fraction(fish) * 100.0), ..default() },
-                                background_color: ALERT.into(),
+                        .with_children(|row| {
+                            row.spawn(NodeBundle {
+                                style: Style { height: Val::Px(5.0), flex_grow: 1.0, ..default() },
+                                background_color: BG.into(),
                                 border_radius: BorderRadius::all(Val::Px(3.0)),
                                 ..default()
+                            })
+                            .with_children(|bar| {
+                                bar.spawn((
+                                    NodeBundle {
+                                        style: Style { width: Val::Percent(risk_fraction(fish) * 100.0), ..default() },
+                                        background_color: ALERT.into(),
+                                        border_radius: BorderRadius::all(Val::Px(3.0)),
+                                        ..default()
+                                    },
+                                    RiskBarFill(index),
+                                ));
+                            });
+                            row.spawn((
+                                ButtonBundle {
+                                    style: Style {
+                                        padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
+                                        border: UiRect::all(Val::Px(1.0)),
+                                        ..default()
+                                    },
+                                    background_color: BG.into(),
+                                    border_color: BORDER.into(),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    ..default()
+                                },
+                                RemoveFishButton { fish_index: index },
+                            ))
+                            .with_children(|b| {
+                                b.spawn(ui_text("LET GO", &ui.display, 10.0, TEXT_MUTED));
                             });
                         });
                     });
@@ -271,23 +315,24 @@ fn button_colors(ready: bool, interaction: Interaction, base: Rgb, light: Rgb) -
     (fill, palette::color(light))
 }
 
-/// Cash-out buttons: colored when ready, grayed out during the cooldown.
+/// Market buttons: colored when someone can go, grayed out otherwise.
 pub fn cash_out_button_visual(
-    game_state: Res<GameState>,
-    day_night: Res<DayNightCycle>,
+    uncles_q: Query<(&Uncle, Has<SelectedUncleMarker>)>,
     mut buttons: ParamSet<(
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutButton>>,
         Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), With<CashOutAllButton>>,
     )>,
 ) {
-    let ready = game_state.cash_out_cooldown <= 0.0 && day_night.cashouts_remaining > 0;
+    let can_go = |u: &Uncle| u.trip == UncleTrip::Fishing && !u.basket.fish.is_empty();
+    let selected_ready = uncles_q.iter().any(|(u, sel)| sel && can_go(u));
+    let any_ready = uncles_q.iter().any(|(u, _)| can_go(u));
     for (interaction, mut bg, mut border) in buttons.p0().iter_mut() {
-        let (f, b) = button_colors(ready, *interaction, GRASS[1], GRASS[3]);
+        let (f, b) = button_colors(selected_ready, *interaction, GRASS[1], GRASS[3]);
         *bg = f.into();
         *border = b.into();
     }
     for (interaction, mut bg, mut border) in buttons.p1().iter_mut() {
-        let (f, b) = button_colors(ready, *interaction, SHALLOW[0], SHALLOW[2]);
+        let (f, b) = button_colors(any_ready, *interaction, SHALLOW[0], SHALLOW[2]);
         *bg = f.into();
         *border = b.into();
     }
@@ -418,7 +463,6 @@ pub fn handle_new_world(
             *fishdex = FishDex::default();
             game_state.gold = 100;
             game_state.multiplier = 1.0;
-            game_state.cash_out_cooldown = 0.0;
 
             for entity in tiles_q.iter() {
                 commands.entity(entity).despawn();
@@ -505,5 +549,54 @@ pub fn update_lore_banner(
     }
     if let Ok(mut border) = banner_q.get_single_mut() {
         *border = if calm { BORDER } else { accent }.into();
+    }
+}
+
+/// Fills each card's risk bar as its fish gets restless, without rebuilding the card.
+pub fn update_risk_bars(
+    uncles_q: Query<&Uncle, With<SelectedUncleMarker>>,
+    mut bars: Query<(&RiskBarFill, &mut Style)>,
+) {
+    let Ok(uncle) = uncles_q.get_single() else { return };
+    for (bar, mut style) in bars.iter_mut() {
+        if let Some(fish) = uncle.basket.fish.get(bar.0) {
+            // Fish on the way to market can't escape: the bars empty out.
+            let risk = if uncle.trip == UncleTrip::Fishing { risk_fraction(fish) } else { 0.0 };
+            let width = Val::Percent(risk * 100.0);
+            if style.width != width {
+                style.width = width;
+            }
+        }
+    }
+}
+
+/// "LET GO" on a fish card releases that fish back into the water.
+pub fn handle_let_go_buttons(
+    buttons: Query<(&Interaction, &RemoveFishButton), Changed<Interaction>>,
+    mut uncles_q: Query<(Entity, &mut Uncle), With<SelectedUncleMarker>>,
+    mut released: EventWriter<crate::events::FishDiscardedEvent>,
+) {
+    let Some(index) = buttons.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, b)| b.fish_index) else {
+        return;
+    };
+    let Ok((entity, mut uncle)) = uncles_q.get_single_mut() else { return };
+    if let Some(fish) = uncle.basket.remove_fish(index) {
+        released.send(crate::events::FishDiscardedEvent { uncle: entity, fish });
+    }
+}
+
+/// Hover highlight for the LET GO buttons.
+pub fn let_go_button_visual(
+    mut buttons: Query<(&Interaction, &mut BorderColor, &Children), (With<RemoveFishButton>, Changed<Interaction>)>,
+    mut texts: Query<&mut Text>,
+) {
+    for (interaction, mut border, children) in buttons.iter_mut() {
+        let hot = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        *border = if hot { ALERT } else { BORDER }.into();
+        for &child in children.iter() {
+            if let Ok(mut t) = texts.get_mut(child) {
+                t.sections[0].style.color = if hot { TEXT_MAIN } else { TEXT_MUTED };
+            }
+        }
     }
 }

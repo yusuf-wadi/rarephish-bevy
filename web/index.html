@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rarephish</title>
+<meta name="claude:search" content="Rarephish is a pixel-art idle fishing game playable in the browser. Hire uncles to fish from the coast, dig shrimp ponds on the steppe, trade shrimp futures, ride out world events and bonk floating imps that try to steal your catch. It looks like a cozy retro tile board with dusk colors.">
+<style>
+  html, body { margin: 0; height: 100%; background: #17121c; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font-family: monospace; color: #a596a8; }
+  #stage { width: 1400px; height: 900px; transform-origin: center center; position: relative; flex: none; }
+  #rarephish { width: 1400px; height: 900px; display: block; outline: none; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+             font-size: 18px; letter-spacing: 0.2em; color: #f2b544; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="rarephish" tabindex="0"></canvas>
+  <div id="loading">LOADING RAREPHISH...</div>
+</div>
+<script type="module">
+  // The game lays itself out for 1400 x 900; scale the whole stage to fit the window.
+  const stage = document.getElementById('stage');
+  const fit = () => {
+    const s = Math.min(window.innerWidth / 1400, window.innerHeight / 900, 1.5);
+    stage.style.transform = `scale(${s})`;
+  };
+  window.addEventListener('resize', fit);
+  fit();
+  const canvas = document.getElementById('rarephish');
+  canvas.addEventListener('pointerdown', () => canvas.focus());
+  import init from './rarephish.js';
+  init().catch((e) => {
+    // Bevy throws a control-flow "error" once its loop takes over; ignore that one.
+    if (!String(e).includes('Using exceptions for control flow')) console.error(e);
+  });
+  const hide = setInterval(() => {
+    if (canvas.width > 0 && canvas.height > 0) {
+      document.getElementById('loading').remove();
+      clearInterval(hide);
+    }
+  }, 200);
+</script>
+</body>
+</html>

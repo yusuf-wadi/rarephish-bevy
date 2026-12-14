@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use crate::resources::DayNightCycle;
-use crate::art::palette::{ALERT, GOOD};
+use crate::art::palette::{GOLD, GOOD};
 use crate::art::UiAssets;
-use crate::components::{DayNumberText, TimeOfDayText, CashoutsRemainingText, TimeOfDayIcon};
+use crate::components::{CashOutStatusText, DayNumberText, TimeOfDayIcon, TimeOfDayText, Uncle, UncleTrip};
 use crate::constants::*;
 
 /// Updates the day/night cycle progression
@@ -19,7 +19,7 @@ pub fn day_night_cycle_system(
     if day_night.time_elapsed >= DAY_LENGTH_SECONDS {
         day_night.time_elapsed = 0.0;
         day_night.new_day();
-        println!("☀️ Day {} begins! Cash-outs refreshed: {}", day_night.day_number, day_night.cashouts_remaining);
+        println!("☀️ Day {} begins!", day_night.day_number);
     }
 
     // Update day/night state
@@ -37,11 +37,12 @@ pub fn day_night_cycle_system(
 /// Updates the clock chip and cash-out counter in the top bar.
 pub fn update_day_night_ui(
     cycle: Res<DayNightCycle>,
+    uncles_q: Query<&Uncle>,
     ui: Res<UiAssets>,
     mut texts: ParamSet<(
         Query<&mut Text, With<DayNumberText>>,
         Query<&mut Text, With<TimeOfDayText>>,
-        Query<&mut Text, With<CashoutsRemainingText>>,
+        Query<&mut Text, With<CashOutStatusText>>,
     )>,
     mut icon_q: Query<&mut UiImage, With<TimeOfDayIcon>>,
 ) {
@@ -53,8 +54,17 @@ pub fn update_day_night_ui(
         text.sections[0].style.color = cycle.time_of_day_color();
     }
     if let Ok(mut text) = texts.p2().get_single_mut() {
-        text.sections[0].value = format!("{} / {}", cycle.cashouts_remaining, cycle.max_cashouts_per_day);
-        text.sections[0].style.color = if cycle.cashouts_remaining > 0 { GOOD } else { ALERT };
+        // How many uncles are out walking to market or back.
+        let walking = uncles_q.iter().filter(|u| u.trip != UncleTrip::Fishing).count();
+        let (value, color) = if walking > 0 {
+            (format!("{walking} WALKING"), GOLD)
+        } else {
+            ("OPEN".to_string(), GOOD)
+        };
+        if text.sections[0].value != value {
+            text.sections[0].value = value;
+        }
+        text.sections[0].style.color = color;
     }
     if let Ok(mut image) = icon_q.get_single_mut() {
         let want = if cycle.is_daytime() { &ui.sun } else { &ui.moon };

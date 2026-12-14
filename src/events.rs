@@ -37,27 +37,25 @@ pub struct FishDiscoveredEvent {
     pub fish: Fish,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CashOutScope {
-    SelectedUncle,
-    AllUncles,
-}
-
-/// A cash-out went through and gold was paid.
+/// An uncle reached the Rare Fish Market and sold their basket.
 #[derive(Event, Clone, Debug)]
 pub struct CashOutEvent {
-    pub scope: CashOutScope,
     pub fish_count: u32,
     pub gold_earned: u32,
-    pub cashouts_remaining: u32,
-    pub max_cashouts_per_day: u32,
 }
 
-/// A cash-out was attempted but today's cash-outs are used up.
+/// Why the selected uncle couldn't be sent to market.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CashOutBlockedReason {
+    /// Already walking to market or back.
+    OnTheRoad,
+    EmptyBasket,
+}
+
+/// Space or Cash Out was pressed but the selected uncle can't go.
 #[derive(Event, Clone, Debug)]
 pub struct CashOutBlockedEvent {
-    pub next_day: u32,
-    pub time_string: String,
+    pub reason: CashOutBlockedReason,
 }
 
 /// A shrimp pond was dug on a steppe tile.
@@ -101,6 +99,24 @@ pub struct LoreEventEnded {
     pub event: crate::resources::ActiveLoreEvent,
 }
 
+/// Wind Maxers came through a rift.
+#[derive(Event, Clone, Debug)]
+pub struct RaidStartedEvent {
+    pub raiders: usize,
+}
+
+/// The player clicked a raider.
+#[derive(Event, Clone, Debug)]
+pub struct RaiderBonkedEvent {
+    pub raider: Entity,
+}
+
+/// A raider got its loot home.
+#[derive(Event, Clone, Debug)]
+pub struct RaiderEscapedEvent {
+    pub loot: String,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -116,6 +132,9 @@ impl Plugin for GameEventsPlugin {
             .add_event::<ChumDeployedEvent>()
             .add_event::<ChumBlockedEvent>()
             .add_event::<LoreEventStarted>()
-            .add_event::<LoreEventEnded>();
+            .add_event::<LoreEventEnded>()
+            .add_event::<RaidStartedEvent>()
+            .add_event::<RaiderBonkedEvent>()
+            .add_event::<RaiderEscapedEvent>();
     }
 }

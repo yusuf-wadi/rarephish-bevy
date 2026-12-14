@@ -1,16 +1,19 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use crate::components::{Fish, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge, UncleBasket, UncleType};
+use crate::components::{
+    Fish, MarketTile, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, Tile, TileType, Uncle, UncleBadge,
+    UncleBasket, UncleTrip, UncleType,
+};
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
 use crate::constants::*;
-use crate::events::ShrimpPondBuiltEvent;
+use crate::events::{RaiderBonkedEvent, ShrimpPondBuiltEvent};
 use crate::resources::{BuildSelection, GameState, SelectedBuild};
 
 /// Uncle sprite size on the board: 20 x 24 px art at PIXEL_SCALE.
 const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
 /// The sprite's top-left sits at fishing::SPRITE_OFFSET from its tile's top-left,
 /// which puts its center this far above the tile center.
-const UNCLE_DRAW_LIFT: f32 = 5.0 * PIXEL_SCALE;
+pub(crate) const UNCLE_DRAW_LIFT: f32 = 5.0 * PIXEL_SCALE;
 const BADGE_SIZE: Vec2 = Vec2::new(46.0, 20.0);
 
 /// Picks the water tile an uncle on (x, y) casts into, using FACING_ORDER.
@@ -44,6 +47,10 @@ pub(crate) fn spawn_uncle(
             TimerMode::Repeating,
         ),
         basket: UncleBasket::new(uncle_type.basket_capacity()),
+        trip: UncleTrip::Fishing,
+        path: Vec::new(),
+        pos: tile_pos,
+        faces_left: fishing::faces_left(facing),
     };
     uncle.basket.fish = basket;
     let badge_text = format!("{}/{}", uncle.basket.fish.len(), uncle.basket.capacity);
@@ -64,7 +71,7 @@ pub(crate) fn spawn_uncle(
         ))
         .with_children(|parent| {
             // Rod, line and bobber, centered on the tile (undo the sprite lift).
-            parent.spawn(SpriteBundle {
+            parent.spawn((SpriteBundle {
                 texture: world_art.rod(facing),
                 transform: Transform::from_xyz(0.0, -UNCLE_DRAW_LIFT, 0.1),
                 sprite: Sprite {
@@ -72,7 +79,7 @@ pub(crate) fn spawn_uncle(
                     ..default()
                 },
                 ..default()
-            });
+            }, RodOverlay));
             // Basket badge over the hat.
             parent
                 .spawn(SpriteBundle {
@@ -135,7 +142,7 @@ fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool {
         && point.y <= center.y + half_size
 }
 
-/// Left click: select the uncle on that tile, hire the chosen uncle onto an
+/// Left click: bonk a raider, select the uncle on that tile, hire the chosen uncle onto an
 /// empty coast tile, or dig a shrimp pond on an empty steppe tile.
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
@@ -151,6 +158,9 @@ pub fn handle_board_click(
     selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
     mut pond_built: EventWriter<ShrimpPondBuiltEvent>,
+    raiders_q: Query<(Entity, &Transform), With<Raider>>,
+    mut bonked: EventWriter<RaiderBonkedEvent>,
+    market_q: Query<&MarketTile>,
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) {
         return;
@@ -161,6 +171,18 @@ pub fn handle_board_click(
     let Some(cursor_position) = window.cursor_position() else { return };
     let Some(world_pos) = camera.viewport_to_world_2d(camera_transform, cursor_position) else { return };
 
+    // Raiders float above everything: a click on one is a bonk, nothing else.
+    if let Some((raider, _)) = raiders_q
+        .iter()
+        .filter(|(_, t)| t.translation.truncate().distance(world_pos) <= RAIDER_CLICK_RADIUS)
+        .min_by(|(_, a), (_, b)| {
+            a.translation.truncate().distance(world_pos).total_cmp(&b.translation.truncate().distance(world_pos))
+        })
+    {
+        bonked.send(RaiderBonkedEvent { raider });
+        return;
+    }
+
     let Some((tile, tile_transform)) = tiles_q
         .iter()
         .find(|(_, t)| point_in_square(world_pos, t.translation.truncate(), TILE_SIZE / 2.0))
@@ -168,12 +190,20 @@ pub fn handle_board_click(
         return;
     };
 
-    // An uncle already here: select them.
-    if let Some((uncle_entity, _)) = uncles_q.iter().find(|(_, u)| u.x == tile.x && u.y == tile.y) {
+    // An uncle here, or walking past right here: select them.
+    let walker_here = uncles_q
+        .iter()
+        .find(|(_, u)| u.trip != UncleTrip::Fishing && point_in_square(world_pos, u.pos, TILE_SIZE / 2.0));
+    if let Some((uncle_entity, _)) = walker_here.or_else(|| uncles_q.iter().find(|(_, u)| u.x == tile.x && u.y == tile.y)) {
         for entity in selected_marker_q.iter() {
             commands.entity(entity).remove::<SelectedUncleMarker>();
         }
         commands.entity(uncle_entity).insert(SelectedUncleMarker);
+        return;
+    }
+
+    // Nothing gets built on the market stall.
+    if market_q.iter().any(|m| m.x == tile.x && m.y == tile.y) {
         return;
     }
 
@@ -270,8 +300,8 @@ pub fn update_selection_bracket(
     };
     match selected_q.get_single() {
         Ok(uncle) => {
-            let pos = crate::systems::tilemap::tile_world_pos(uncle.x, uncle.y);
-            transform.translation = pos.extend(1.5);
+            // Follows the uncle on their walk to market and back.
+            transform.translation = uncle.pos.extend(if uncle.trip == UncleTrip::Fishing { 1.5 } else { 2.55 });
             *visibility = Visibility::Visible;
         }
         Err(_) => *visibility = Visibility::Hidden,

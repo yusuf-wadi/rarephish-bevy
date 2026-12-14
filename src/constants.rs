@@ -17,8 +17,13 @@ pub const DAY_START_TIME: f32 = 0.25;       // Day starts at 25% (6 AM equivalen
 pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equivalent)
 
 // Cash-out economy
-pub const STARTING_CASHOUTS_PER_DAY: u32 = 1;      // Begin with only 1 cash-out per day
-pub const CASH_OUT_COOLDOWN: f32 = 5.0;            // 5 second cooldown between cashouts (prevents spam)
+// === Rare Fish Market walk ===
+/// Cash-outs happen at the market: uncles walk there and back.
+/// Walking through water (wading) is this much slower than land.
+pub const WADE_SPEED_MULT: f32 = 0.35;
+/// Path cost of a water tile and of a shrimp pond, against 1.0 for open land.
+pub const WADE_PATH_COST: u32 = 3;
+pub const POND_PATH_COST: u32 = 6;
 
 // === Shrimp farms (Shrimp Index V3) ===
 pub const SHRIMP_POND_COST: u32 = 200;
@@ -61,6 +66,20 @@ pub const GHOST_ARMY_CATCH_SPEED_MULT: f32 = 2.0;
 /// Rotterdam Coding Shrimp: the Index V3 price is pinned here.
 pub const ROTTERDAM_SHRIMP_PRICE: f32 = 80.0;
 
+// === Raiders (Wind Maxers from Dimension Z) ===
+pub const RAID_FIRST_SECONDS: f32 = 90.0;
+pub const RAID_COOLDOWN_MIN: f32 = 40.0;
+pub const RAID_COOLDOWN_MAX: f32 = 80.0;
+/// During a Zara Wind Maxing Storm the next raid comes this many times sooner,
+/// and each raid brings one extra raider.
+pub const RAID_STORM_SPEEDUP: f32 = 2.0;
+pub const RAIDER_SPEED: f32 = 70.0;
+/// Time a raider spends grabbing loot at its target: the window to bonk it.
+pub const RAIDER_STEAL_SECONDS: f32 = 1.5;
+pub const RAIDER_POND_TONS: f32 = 8.0;
+pub const RAIDER_BOUNTY: u32 = 15;
+pub const RAIDER_CLICK_RADIUS: f32 = 32.0;
+
 // === Modular fish ===
 // Part tables live in assets/data/fish_parts.ron.
 /// Gold value of a fish whose part multipliers are all 1.0.
@@ -77,31 +96,19 @@ pub const RARE_MIN_POINTS: u32 = 29;
 pub const ELITE_MIN_POINTS: u32 = 45;
 pub const SOVEREIGN_MIN_POINTS: u32 = 60;
 
-// === Fish Escape Physics Model ===
-// Based on biased random walk research for fish flopping mechanics
+// === Fish escape: the longer a fish waits in the basket, the more restless it gets ===
+// Escape chance per second = RESTLESS_BASE x (1 + seconds held / RESTLESS_RAMP_SECONDS)
+// x rarity x parts x uncle retention. Over one 30s cooldown that loses roughly
+// 10% of commons, 20% of uncommons, 35% of rares, 50% of elites, 60% of sovereigns.
+pub const RESTLESS_BASE: f32 = 0.0042;
+pub const RESTLESS_RAMP_SECONDS: f32 = 20.0;
 
-// Metabolic Phases (time-based)
-pub const BURST_PHASE_DURATION: f32 = 10.0;      // 0-10 seconds: high intensity
-pub const STOCHASTIC_PHASE_DURATION: f32 = 20.0; // 10-30 seconds: lactic buildup
-pub const FATIGUE_PHASE_START: f32 = 30.0;       // 30+ seconds: exhaustion
-
-// Base escape probabilities per phase (per second, not per frame)
-// These represent "flop frequency" × "success chance per flop"
-pub const BURST_ESCAPE_BASE: f32 = 0.15;       // 15% per second (3-5 Hz flops)
-pub const STOCHASTIC_ESCAPE_BASE: f32 = 0.08;  // 8% per second (1-2 Hz flops)
-pub const FATIGUE_ESCAPE_BASE: f32 = 0.02;     // 2% per second (<0.5 Hz flops)
-
-// Escape reduction per failed attempt (represents building "distance to safety")
-// Each failed flop moves fish slightly away or at wrong angle
-pub const ESCAPE_REDUCTION_PER_FAIL: f32 = 0.02; // -2% per failed attempt
-pub const MIN_ESCAPE_CHANCE: f32 = 0.001;        // Never goes below 0.1%
-
-// Rarity modifiers (rarer fish are stronger/more desperate)
-pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.6;    // 60% of base
-pub const UNCOMMON_ESCAPE_MULTIPLIER: f32 = 1.0;  // 100% of base  
-pub const RARE_ESCAPE_MULTIPLIER: f32 = 1.4;      // 140% of base (more vigorous)
-pub const ELITE_ESCAPE_MULTIPLIER: f32 = 1.7;
-pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 2.0;
+// Rarity modifiers (rarer fish are stronger and more desperate)
+pub const COMMON_ESCAPE_MULTIPLIER: f32 = 0.5;
+pub const UNCOMMON_ESCAPE_MULTIPLIER: f32 = 1.0;
+pub const RARE_ESCAPE_MULTIPLIER: f32 = 2.0;
+pub const ELITE_ESCAPE_MULTIPLIER: f32 = 3.2;
+pub const SOVEREIGN_ESCAPE_MULTIPLIER: f32 = 4.2;
 
 // Uncle retention abilities (reduce escape chance)
 pub const MONGOLIAN_RETENTION: f32 = 1.0;  // No bonus (base)

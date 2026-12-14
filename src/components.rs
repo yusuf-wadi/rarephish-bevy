@@ -24,11 +24,39 @@ pub enum TileType {
 #[derive(Component)]
 pub struct Uncle {
     pub uncle_type: UncleType,
+    /// Home tile: the coast spot this uncle fishes from.
     pub x: usize,
     pub y: usize,
     pub fishing_timer: Timer,
     pub basket: UncleBasket,
+    /// Fishing at home, or walking to / back from the Rare Fish Market.
+    pub trip: UncleTrip,
+    /// Tiles still to walk, next first.
+    pub path: Vec<IVec2>,
+    /// Where the uncle stands right now (tile-center coordinates).
+    pub pos: Vec2,
+    /// Which way they face while fishing (to restore after a trip).
+    pub faces_left: bool,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum UncleTrip {
+    #[default]
+    Fishing,
+    ToMarket,
+    Returning,
+}
+
+/// The Rare Fish Market stall on the map. Uncles walk here to cash out.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct MarketTile {
+    pub x: usize,
+    pub y: usize,
+}
+
+/// An uncle's rod, line and bobber; hidden while they walk.
+#[derive(Component)]
+pub struct RodOverlay;
 
 /// Individual uncle's fishing basket
 #[derive(Clone)]
@@ -106,6 +134,15 @@ impl UncleType {
             UncleType::Mongolian => "1",
             UncleType::Somali => "2",
             UncleType::Japanese => "3",
+        }
+    }
+
+    /// Walking speed on land, in tiles per second.
+    pub fn walk_speed(&self) -> f32 {
+        match self {
+            UncleType::Mongolian => 2.0,
+            UncleType::Somali => 2.6,
+            UncleType::Japanese => 1.7,
         }
     }
 
@@ -187,8 +224,8 @@ pub struct Fish {
     pub value: u32,
     /// True when 3+ parts share a non-Standard lore tag (2x value).
     pub synergy: bool,
+    /// Seconds since the catch; escape risk climbs with it.
     pub time_alive: f32,
-    pub failed_escape_attempts: u32,
     pub caught_by_uncle: UncleType,
 }
 
@@ -235,40 +272,18 @@ pub enum LoreTag {
 }
 
 impl Fish {
-    pub fn get_phase(&self) -> MetabolicPhase {
-        if self.time_alive < crate::constants::BURST_PHASE_DURATION {
-            MetabolicPhase::Burst
-        } else if self.time_alive < crate::constants::BURST_PHASE_DURATION + crate::constants::STOCHASTIC_PHASE_DURATION {
-            MetabolicPhase::Stochastic
-        } else {
-            MetabolicPhase::Fatigue
-        }
-    }
-
+    /// Escape chance per second. Starts small and climbs the longer the fish
+    /// sits in the basket, faster for rarer fish: holding for one more rare
+    /// pull is a gamble.
     pub fn calculate_escape_chance(&self) -> f32 {
         use crate::constants::*;
-
-        let phase_base = match self.get_phase() {
-            MetabolicPhase::Burst => BURST_ESCAPE_BASE,
-            MetabolicPhase::Stochastic => STOCHASTIC_ESCAPE_BASE,
-            MetabolicPhase::Fatigue => FATIGUE_ESCAPE_BASE,
-        };
-
-        let rarity_mult = self.rarity.escape_multiplier();
-        let parts_mult = self.parts.escape_multiplier();
-        let uncle_mult = self.caught_by_uncle.retention_multiplier();
-        let failed_reduction = self.failed_escape_attempts as f32 * ESCAPE_REDUCTION_PER_FAIL;
-
-        (phase_base * rarity_mult * parts_mult * uncle_mult - failed_reduction)
-            .max(MIN_ESCAPE_CHANCE)
+        let restless = 1.0 + self.time_alive / RESTLESS_RAMP_SECONDS;
+        RESTLESS_BASE
+            * restless
+            * self.rarity.escape_multiplier()
+            * self.parts.escape_multiplier()
+            * self.caught_by_uncle.retention_multiplier()
     }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum MetabolicPhase {
-    Burst,
-    Stochastic,
-    Fatigue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
@@ -334,7 +349,7 @@ pub struct MultiplierText;
 pub struct SeedText;
 
 #[derive(Component)]
-pub struct CooldownText;
+pub struct UncleStatusText;
 
 #[derive(Component)]
 pub struct CatchValueText;
@@ -432,13 +447,17 @@ pub struct DayNumberText;
 pub struct TimeOfDayText;
 
 #[derive(Component)]
-pub struct CashoutsRemainingText;
+pub struct CashOutStatusText;
 
-// Fish removal button (stores index of fish to remove)
+/// "LET GO" button on a basket card: releases the fish at this index.
 #[derive(Component)]
 pub struct RemoveFishButton {
     pub fish_index: usize,
 }
+
+/// The red fill of a basket card's escape-risk bar.
+#[derive(Component)]
+pub struct RiskBarFill(pub usize);
 
 // Lore event banner under the board
 #[derive(Component)]
@@ -457,3 +476,44 @@ pub struct LoreTint;
 /// "Saved" / "Loaded" line in the hire panel.
 #[derive(Component)]
 pub struct SaveStatusText;
+
+/// What a raider is carrying home.
+#[derive(Clone, Debug)]
+pub enum RaiderLoot {
+    Nothing,
+    /// A fish lifted from an uncle's basket.
+    Fish { fish: Fish, from: Entity },
+    /// Biomass skimmed off the Shrimp Market.
+    Tons(f32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RaiderState {
+    Approaching,
+    Stealing(Timer),
+    Fleeing,
+}
+
+/// A Wind Maxer drifting in from Dimension Z to rob an uncle or a pond.
+/// Floats over water and land alike; click it to bonk it.
+#[derive(Component, Debug)]
+pub struct Raider {
+    pub target: Entity,
+    pub pos: Vec2,
+    pub home: Vec2,
+    pub state: RaiderState,
+    pub loot: RaiderLoot,
+    pub bob_phase: f32,
+}
+
+/// The rift a raider came through; it closes when that raider is gone.
+#[derive(Component)]
+pub struct RaidPortal(pub Entity);
+
+/// "+15g" style text that drifts up and fades.
+#[derive(Component)]
+pub struct FloatText(pub Timer);
+
+/// Warning line over the board while raiders are out.
+#[derive(Component)]
+pub struct RaidAlertText;

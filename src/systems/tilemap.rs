@@ -4,7 +4,7 @@ use crate::art::palette::{color, WOOD};
 use crate::art::terrain;
 use crate::components::{DayTint, LoreTint, Tile, TileType, Uncle, WorldBoard};
 use crate::constants::*;
-use crate::resources::{ActiveLoreEvent, DayNightCycle, LoreEventDirector, WorldSeed};
+use crate::resources::{ActiveLoreEvent, DayNightCycle, LoreEventDirector, TileGrid, WorldSeed};
 
 /// Wooden board frame around the map.
 const FRAME_OUTER: Color = color(WOOD[1]);
@@ -92,6 +92,8 @@ pub(crate) fn spawn_world(
     images: &mut Assets<Image>,
 ) -> Vec<Vec<TileType>> {
     let tile_types = classify_tiles(&roll_water_grid(world_seed));
+    // Kept for pathfinding; a change also re-places the market stall.
+    commands.insert_resource(TileGrid(tile_types.clone()));
     let center = board_center();
 
     // Logic tiles: invisible, used for placement and adjacency.

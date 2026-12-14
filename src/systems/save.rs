@@ -9,7 +9,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 use crate::art::{palette, UiAssets, WorldArt};
-use crate::components::{Fish, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
+use crate::components::{Fish, RaidPortal, Raider, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
 use crate::constants::*;
 use crate::resources::{
     ActiveLoreEvent, DayNightCycle, FishDex, GameState, LoreEventDirector, ShrimpMarket, WorldSeed,
@@ -32,7 +32,6 @@ pub struct SaveGame {
     pub gold: u32,
     pub fish_sold: u32,
     pub multiplier: f32,
-    pub cash_out_cooldown: f32,
     pub day: DaySave,
     pub fishdex: Vec<String>,
     pub best_catch: Option<(String, u32)>,
@@ -48,8 +47,6 @@ pub struct DaySave {
     pub day_progress: f32,
     pub day_number: u32,
     pub is_day: bool,
-    pub cashouts_remaining: u32,
-    pub max_cashouts_per_day: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -85,13 +82,36 @@ pub struct PondSave {
 
 pub fn write_save(save: &SaveGame, path: &Path) -> Result<(), String> {
     let text = ron::ser::to_string_pretty(save, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        // In the browser the save lives in localStorage under its path.
+        return web_storage()?
+            .set_item(&path.to_string_lossy(), &text)
+            .map_err(|_| "browser storage is full or blocked".to_string());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn web_storage() -> Result<web_sys::Storage, String> {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .ok_or_else(|| "browser storage isn't available".to_string())
+}
+
 pub fn read_save(path: &Path) -> Result<SaveGame, String> {
+    #[cfg(target_arch = "wasm32")]
+    let text = web_storage()?
+        .get_item(&path.to_string_lossy())
+        .ok()
+        .flatten()
+        .ok_or_else(|| "no save yet".to_string())?;
+    #[cfg(not(target_arch = "wasm32"))]
     let text = std::fs::read_to_string(path).map_err(|_| "no save file yet".to_string())?;
     let save: SaveGame = ron::from_str(&text).map_err(|e| format!("save file is damaged: {e}"))?;
     if save.version != SAVE_VERSION {
@@ -136,14 +156,11 @@ pub fn save_load_hotkeys(
             gold: game_state.gold,
             fish_sold: game_state.fish_count,
             multiplier: game_state.multiplier,
-            cash_out_cooldown: game_state.cash_out_cooldown,
             day: DaySave {
                 time_elapsed: day_night.time_elapsed,
                 day_progress: day_night.day_progress,
                 day_number: day_night.day_number,
                 is_day: day_night.is_day,
-                cashouts_remaining: day_night.cashouts_remaining,
-                max_cashouts_per_day: day_night.max_cashouts_per_day,
             },
             fishdex: signatures,
             best_catch: fishdex.best_catch.clone(),
@@ -196,7 +213,10 @@ pub fn apply_pending_load(
     ui: Res<UiAssets>,
     world_art: Res<WorldArt>,
     mut state: ParamSet<(ResMut<GameState>, ResMut<DayNightCycle>, ResMut<FishDex>, ResMut<ShrimpMarket>, ResMut<LoreEventDirector>)>,
-    old_q: Query<Entity, Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>)>>,
+    old_q: Query<
+        Entity,
+        Or<(With<Tile>, With<WorldBoard>, With<Uncle>, With<ShrimpPond>, With<Raider>, With<RaidPortal>)>,
+    >,
     mut status_q: Query<&mut Text, With<SaveStatusText>>,
 ) {
     let Some(pending) = pending else { return };
@@ -238,7 +258,6 @@ pub fn apply_pending_load(
         gs.gold = save.gold;
         gs.fish_count = save.fish_sold;
         gs.multiplier = save.multiplier;
-        gs.cash_out_cooldown = save.cash_out_cooldown;
     }
     {
         let mut day = state.p1();
@@ -246,8 +265,6 @@ pub fn apply_pending_load(
         day.day_progress = save.day.day_progress;
         day.day_number = save.day.day_number;
         day.is_day = save.day.is_day;
-        day.cashouts_remaining = save.day.cashouts_remaining;
-        day.max_cashouts_per_day = save.day.max_cashouts_per_day;
     }
     {
         let mut dex = state.p2();
@@ -290,14 +307,11 @@ mod tests {
             gold: 321,
             fish_sold: 9,
             multiplier: 1.3,
-            cash_out_cooldown: 2.5,
             day: DaySave {
                 time_elapsed: 10.0,
                 day_progress: 0.4,
                 day_number: 3,
                 is_day: true,
-                cashouts_remaining: 0,
-                max_cashouts_per_day: 1,
             },
             fishdex: vec!["a:b:c:d".into()],
             best_catch: Some(("Fish".into(), 30)),

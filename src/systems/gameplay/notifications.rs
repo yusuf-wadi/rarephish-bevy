@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use crate::events::{
-    CashOutBlockedEvent, CashOutEvent, CashOutScope, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
-    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, ShrimpPondBuiltEvent, ShrimpSoldEvent,
+    CashOutBlockedEvent, CashOutBlockedReason, CashOutEvent, ChumBlockedEvent, ChumDeployedEvent, FishDiscardedEvent,
+    FishDiscoveredEvent, LoreEventEnded, LoreEventStarted, RaidStartedEvent, RaiderEscapedEvent, ShrimpPondBuiltEvent, ShrimpSoldEvent,
 };
 
 /// Prints the same console messages the game always has, now driven by events.
@@ -18,7 +18,15 @@ pub fn log_gameplay_events(
     mut chum_blocked: EventReader<ChumBlockedEvent>,
     mut lore_started: EventReader<LoreEventStarted>,
     mut lore_ended: EventReader<LoreEventEnded>,
+    mut raids: EventReader<RaidStartedEvent>,
+    mut raider_escapes: EventReader<RaiderEscapedEvent>,
 ) {
+    for ev in raids.read() {
+        println!("🌀 A rift opens: {} Wind Maxer(s) from Dimension Z incoming!", ev.raiders);
+    }
+    for ev in raider_escapes.read() {
+        println!("🌀 A Wind Maxer got away with {}", ev.loot);
+    }
     for ev in lore_started.read() {
         println!("⚡ {}: {}", ev.event.title(), ev.event.detail());
     }
@@ -44,21 +52,17 @@ pub fn log_gameplay_events(
     }
 
     for ev in discarded.read() {
-        println!("🗑️ Removed {} ({}g) to make space", ev.fish.name, ev.fish.value);
+        println!("🐟 Let go of {} ({}g)", ev.fish.name, ev.fish.value);
     }
 
     for ev in cash_outs.read() {
-        let label = match ev.scope {
-            CashOutScope::SelectedUncle => "",
-            CashOutScope::AllUncles => "ALL: ",
-        };
-        println!(
-            "💰 Cashed out {}{} fish for {}g! Remaining: {}/{}",
-            label, ev.fish_count, ev.gold_earned, ev.cashouts_remaining, ev.max_cashouts_per_day
-        );
+        println!("💰 Sold {} fish at the Rare Fish Market for {}g", ev.fish_count, ev.gold_earned);
     }
 
     for ev in blocked.read() {
-        println!("❌ No cash-outs remaining! Wait for day {} ({})", ev.next_day, ev.time_string);
+        match ev.reason {
+            CashOutBlockedReason::OnTheRoad => println!("🚶 That uncle is already on the road"),
+            CashOutBlockedReason::EmptyBasket => println!("🧺 Nothing in the basket to sell"),
+        }
     }
 }
