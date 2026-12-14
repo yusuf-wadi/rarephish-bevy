@@ -107,28 +107,13 @@ pub fn sun() -> Image {
     ]), pal)
 }
 
-pub fn lock() -> Image {
-    image_from_grid(&grid(&[
-        "...oooo...",
-        "..ottttTo.",
-        ".oto..otTo",
-        ".oto..otTo",
-        "oooooooooo",
-        "otttttttTo",
-        "otttoottTo",
-        "otttootTTo",
-        "otttttttTo",
-        "oooooooooo",
-    ]), pal)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn icons_build() {
-        for img in [coin(), fish(), multiplier(), moon(), sun(), lock()] {
+        for img in [coin(), fish(), multiplier(), moon(), sun()] {
             assert!(img.width() >= 10 && img.height() >= 10);
         }
     }

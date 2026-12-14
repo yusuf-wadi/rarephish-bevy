@@ -20,6 +20,30 @@ pub const NIGHT_START_TIME: f32 = 0.75;     // Night starts at 75% (6 PM equival
 pub const STARTING_CASHOUTS_PER_DAY: u32 = 1;      // Begin with only 1 cash-out per day
 pub const CASH_OUT_COOLDOWN: f32 = 5.0;            // 5 second cooldown between cashouts (prevents spam)
 
+// === Shrimp farms (Shrimp Index V3) ===
+pub const SHRIMP_POND_COST: u32 = 200;
+/// Each pond starts with this many euro shrimp units.
+pub const SHRIMP_POND_UNITS: u32 = 1;
+/// Ponds harvest on this tick...
+pub const SHRIMP_HARVEST_SECONDS: f32 = 0.5;
+/// ...adding this many tons per unit.
+pub const SHRIMP_TONS_PER_UNIT: f32 = 0.25;
+/// The Index V3 price moves every few seconds, staying inside this band (gold per ton).
+pub const SHRIMP_PRICE_TICK_SECONDS: f32 = 3.0;
+pub const SHRIMP_PRICE_MIN: f32 = 2.5;
+pub const SHRIMP_PRICE_MAX: f32 = 12.0;
+pub const SHRIMP_PRICE_START: f32 = 6.0;
+/// Largest move in one price tick.
+pub const SHRIMP_PRICE_STEP: f32 = 1.6;
+/// Fraction of the gap to mid-band the price closes each tick.
+pub const SHRIMP_PRICE_REVERSION: f32 = 0.12;
+/// How many past prices the sparkline shows.
+pub const SHRIMP_PRICE_HISTORY: usize = 24;
+/// Chum: burn this much biomass for a rare-part luck boost.
+pub const CHUM_COST_TONS: f32 = 50.0;
+pub const CHUM_LUCK_BONUS: f32 = 0.85;
+pub const CHUM_DURATION_SECONDS: f32 = 15.0;
+
 // === Modular fish ===
 // Part tables live in assets/data/fish_parts.ron.
 /// Gold value of a fish whose part multipliers are all 1.0.

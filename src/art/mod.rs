@@ -7,6 +7,7 @@ pub mod fishing;
 pub mod icons;
 pub mod palette;
 pub mod pixel;
+pub mod shrimp;
 pub mod terrain;
 pub mod uncles;
 
@@ -28,7 +29,9 @@ pub struct UiAssets {
     pub multiplier: Handle<Image>,
     pub moon: Handle<Image>,
     pub sun: Handle<Image>,
-    pub lock: Handle<Image>,
+    pub pond: Handle<Image>,
+    pub shrimp: Handle<Image>,
+    pub chum: Handle<Image>,
 }
 
 /// Board art shared by every uncle.
@@ -37,6 +40,8 @@ pub struct WorldArt {
     /// Rod, line and bobber overlay for each facing direction (world coords).
     pub rods: HashMap<IVec2, Handle<Image>>,
     pub selection_bracket: Handle<Image>,
+    /// Shrimp pond, two frames that swap on each harvest tick.
+    pub pond_frames: [Handle<Image>; 2],
 }
 
 impl WorldArt {
@@ -67,6 +72,7 @@ pub fn load_ui_assets(
             .map(|f| (f, images.add(fishing::rod_overlay(f))))
             .collect(),
         selection_bracket: images.add(fishing::selection_bracket()),
+        pond_frames: shrimp::pond_frames().map(|frame| images.add(frame)),
     });
 
     commands.insert_resource(UiAssets {
@@ -79,6 +85,8 @@ pub fn load_ui_assets(
         multiplier: images.add(icons::multiplier()),
         moon: images.add(icons::moon()),
         sun: images.add(icons::sun()),
-        lock: images.add(icons::lock()),
+        pond: images.add(shrimp::pond_frames()[0].clone()),
+        shrimp: images.add(shrimp::shrimp_icon()),
+        chum: images.add(shrimp::chum_icon()),
     });
 }

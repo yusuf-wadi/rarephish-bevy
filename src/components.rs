@@ -380,6 +380,41 @@ pub struct UncleSelectButton {
     pub uncle_type: UncleType,
 }
 
+/// A shrimp pond on a steppe tile. Every harvest tick it adds
+/// `euro_shrimp_units * SHRIMP_TONS_PER_UNIT` tons to the Shrimp Market.
+#[derive(Component)]
+pub struct ShrimpPond {
+    pub x: usize,
+    pub y: usize,
+    pub euro_shrimp_units: u32,
+    pub harvest_timer: Timer,
+}
+
+/// Hire-panel card that selects the Shrimp Pond (key 5).
+#[derive(Component)]
+pub struct ShrimpPondButton;
+
+// Shrimp market panel
+#[derive(Component)]
+pub struct BiomassText;
+#[derive(Component)]
+pub struct ShrimpPriceText;
+#[derive(Component)]
+pub struct ShrimpTrendText;
+/// One bar of the price sparkline; the index counts from the oldest price.
+#[derive(Component)]
+pub struct PriceSparkBar(pub usize);
+#[derive(Component)]
+pub struct SellShrimpButton;
+#[derive(Component)]
+pub struct SellShrimpValueText;
+#[derive(Component)]
+pub struct ChumButton;
+#[derive(Component)]
+pub struct ChumStatusText;
+#[derive(Component)]
+pub struct ChumBarFill;
+
 #[derive(Component)]
 pub struct FishFeedContainer;
 

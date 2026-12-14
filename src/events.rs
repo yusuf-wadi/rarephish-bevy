@@ -60,6 +60,35 @@ pub struct CashOutBlockedEvent {
     pub time_string: String,
 }
 
+/// A shrimp pond was dug on a steppe tile.
+#[derive(Event, Clone, Debug)]
+pub struct ShrimpPondBuiltEvent {
+    pub x: usize,
+    pub y: usize,
+    pub cost: u32,
+}
+
+/// Biomass was sold on the Shrimp Index (V). Doesn't touch the fish cooldown.
+#[derive(Event, Clone, Debug)]
+pub struct ShrimpSoldEvent {
+    pub tons: f32,
+    pub price: f32,
+    pub gold_earned: u32,
+}
+
+/// Chum went in the water (C): rarer parts for a while.
+#[derive(Event, Clone, Debug)]
+pub struct ChumDeployedEvent {
+    pub seconds_remaining: f32,
+}
+
+/// C was pressed without enough biomass.
+#[derive(Event, Clone, Debug)]
+pub struct ChumBlockedEvent {
+    pub tons_have: f32,
+    pub tons_needed: f32,
+}
+
 pub struct GameEventsPlugin;
 
 impl Plugin for GameEventsPlugin {
@@ -69,6 +98,10 @@ impl Plugin for GameEventsPlugin {
             .add_event::<FishDiscardedEvent>()
             .add_event::<FishDiscoveredEvent>()
             .add_event::<CashOutEvent>()
-            .add_event::<CashOutBlockedEvent>();
+            .add_event::<CashOutBlockedEvent>()
+            .add_event::<ShrimpPondBuiltEvent>()
+            .add_event::<ShrimpSoldEvent>()
+            .add_event::<ChumDeployedEvent>()
+            .add_event::<ChumBlockedEvent>();
     }
 }
