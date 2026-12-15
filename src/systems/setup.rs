@@ -233,13 +233,53 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
         ..default()
     }), BlocksPointer))
     .with_children(|bar| {
+        // Azerbaijan Technology brand block: emblem badge, wordmark, the
+        // corporate tricolour rule, then the farm's stage line.
+        bar.spawn(NodeBundle {
+            style: Style {
+                width: Val::Px(52.0),
+                height: Val::Px(52.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            background_color: BG.into(),
+            border_color: palette::color(palette::SAFFRON).with_alpha(0.6).into(),
+            border_radius: BorderRadius::all(Val::Px(10.0)),
+            ..default()
+        })
+        .with_children(|badge| {
+            badge.spawn(icon(&ui.emblem, 40.0, 40.0));
+        });
         bar.spawn(NodeBundle {
             style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() },
             ..default()
         })
         .with_children(|title| {
-            title.spawn(text("RAREPHISH", &ui.display, 32.0, GOLD));
-            title.spawn((text("STAGE 1/5 · COASTAL HUSTLE", &ui.body, 10.0, TEXT_MUTED), crate::systems::gameplay::StageText));
+            title.spawn(NodeBundle {
+                style: Style { align_items: AlignItems::FlexEnd, column_gap: Val::Px(8.0), ..default() },
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(text("AZERBAIJAN TECHNOLOGY", &ui.display, 22.0, GOLD));
+                row.spawn(text("AZ-TECH", &ui.body_bold, 9.0, palette::color(palette::SHALLOW[1])));
+            });
+            // Tricolour rule: Caspian teal, Land-of-Fire ember, steppe green.
+            title.spawn(NodeBundle {
+                style: Style { column_gap: Val::Px(2.0), ..default() },
+                ..default()
+            })
+            .with_children(|rule| {
+                for c in [palette::SHALLOW[0], palette::EMBER, palette::GRASS[2]] {
+                    rule.spawn(NodeBundle {
+                        style: Style { width: Val::Px(70.0), height: Val::Px(3.0), ..default() },
+                        background_color: palette::color(c).into(),
+                        ..default()
+                    });
+                }
+            });
+            title.spawn((text("RARE FISH FARM · STAGE 1/5 · COASTAL HUSTLE", &ui.body, 10.0, TEXT_MUTED), crate::systems::gameplay::StageText));
         });
 
         bar.spawn(spacer());
@@ -297,7 +337,7 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         ..default()
     }), BlocksPointer))
     .with_children(|side| {
-        side.spawn(text("HIRE UNCLES", &ui.display, 16.0, TEXT_MUTED));
+        side.spawn(text("AZTECH WORKFORCE", &ui.display, 16.0, TEXT_MUTED));
 
         for uncle in UncleType::ALL {
             spawn_uncle_card(side, ui, uncle);
@@ -639,7 +679,7 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
             background_color: BORDER.into(),
             ..default()
         });
-        side.spawn(text("FISHDEX", &ui.display, 16.0, TEXT_MUTED));
+        side.spawn(text("AZTECH FISHDEX", &ui.display, 16.0, TEXT_MUTED));
         side.spawn((text("0 discovered\nBest: none yet", &ui.body, 11.0, TEXT_MAIN), FishDexText));
     });
 }

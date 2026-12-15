@@ -39,6 +39,8 @@ pub struct UiAssets {
     pub pond: Handle<Image>,
     pub shrimp: Handle<Image>,
     pub chum: Handle<Image>,
+    /// Azerbaijan Technology emblem.
+    pub emblem: Handle<Image>,
     pub lore_icons: HashMap<ActiveLoreEvent, Handle<Image>>,
 }
 
@@ -120,6 +122,7 @@ pub fn load_ui_assets(
         pond: images.add(shrimp::pond_frames()[0].clone()),
         shrimp: images.add(shrimp::shrimp_icon()),
         chum: images.add(shrimp::chum_icon()),
+        emblem: images.add(azertech::emblem()),
         lore_icons: [ActiveLoreEvent::None]
             .into_iter()
             .chain(ActiveLoreEvent::ALL)
