@@ -543,9 +543,9 @@ pub fn update_lore_banner(
     }
     if let Ok(mut t) = texts.p0().get_single_mut() {
         let title = if calm {
-            format!("{} · next event in {:.0}s", event.title(), left.ceil())
+            format!("AZTECH NEWSWIRE · {} · next event in {:.0}s", event.title(), left.ceil())
         } else {
-            format!("{} · {:.0}s", event.title(), left.ceil())
+            format!("AZTECH NEWSWIRE · {} · {:.0}s", event.title(), left.ceil())
         };
         if t.sections[0].value != title {
             t.sections[0].value = title;

@@ -33,7 +33,7 @@ fn main() {
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Rarephish".into(),
+                        title: "Azerbaijan Technology: Rare Fish Farm".into(),
                         resolution: (1400.0_f32, 900.0_f32).into(),
                         resizable: false,
                         // Web build: draw into the page's canvas (see web/index.html).

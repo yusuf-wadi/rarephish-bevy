@@ -306,10 +306,10 @@ pub fn update_stage_text(progress: Res<Progress>, mut q: Query<(&mut Text, &mut 
     let relics = if progress.relics > 0 { format!(" · {} RELICS", progress.relics) } else { String::new() };
     let (value, color) = if progress.can_ascend() {
         let blink = (time.elapsed_seconds() * 3.0) as i32 % 2 == 0;
-        (format!("AGARTHA AWAITS · press P twice to ascend{relics}"), if blink { palette::GOLD } else { palette::TEXT_MAIN })
+        (format!("RARE FISH FARM · AGARTHA AWAITS · press P twice to ascend{relics}"), if blink { palette::GOLD } else { palette::TEXT_MAIN })
     } else {
         (
-            format!("STAGE {}/5 · {} · {} OF 1B MANATS{relics}", stage + 1, STAGE_NAMES[stage], short_manats(progress.manats())),
+            format!("RARE FISH FARM · STAGE {}/5 · {} · {} OF 1B MANATS{relics}", stage + 1, STAGE_NAMES[stage], short_manats(progress.manats())),
             palette::TEXT_MUTED,
         )
     };
