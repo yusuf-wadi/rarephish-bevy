@@ -96,6 +96,7 @@ pub fn feed_catch_events(
     mut escaped: EventReader<FishEscapedEvent>,
     mut sold: EventReader<CashOutEvent>,
     uncles_q: Query<&Uncle>,
+    mut news: EventReader<crate::events::NewswireEvent>,
 ) {
     let Ok(feed) = feed_q.get_single() else { return };
     let new_sigs: Vec<String> = discovered.read().map(|d| d.fish.signature.clone()).collect();
@@ -113,6 +114,9 @@ pub fn feed_catch_events(
     }
     for ev in sold.read() {
         add.push((format!("Sold {} fish for {}g", ev.fish_count, ev.gold_earned), palette::GOLD));
+    }
+    for ev in news.read() {
+        add.push((ev.text.clone(), ev.color));
     }
     if add.is_empty() {
         return;

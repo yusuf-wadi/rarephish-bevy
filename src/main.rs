@@ -73,6 +73,7 @@ fn main() {
         .init_resource::<Progress>()
         .init_resource::<KerimovAura>()
         .init_resource::<Streaks>()
+        .init_resource::<gameplay::StaffDirector>()
         .configure_sets(
             Update,
             (
@@ -128,6 +129,8 @@ fn main() {
             gameplay::turbine_system,
             gameplay::market_demand_system,
             (gameplay::sync_kerimov_aura, gameplay::tick_azertech),
+            (gameplay::staff_director_system, gameplay::staff_movement_system, gameplay::guard_system, gameplay::staff_defenses).chain(),
+            gameplay::raid_report_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -135,6 +138,7 @@ fn main() {
                 gameplay::cash_out_all_uncles,
                 gameplay::update_fishdex_system,
                 gameplay::handle_raider_bonks,
+                gameplay::apply_staff_hits,
                 tile_menu::apply_tile_actions,
                 gameplay::handle_turbine_hits,
                 gameplay::ghost_charge_system,
@@ -181,6 +185,7 @@ fn main() {
             ui::update_demand_ui,
             gameplay::azertech_visuals,
             gameplay::update_stage_text,
+            (gameplay::staff_visuals, gameplay::guard_facing),
         ).in_set(GameSet::UiSync))
         .run();
 }

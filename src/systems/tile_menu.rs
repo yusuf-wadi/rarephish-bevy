@@ -203,6 +203,15 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 )],
             )
         }
+        Some(Site::GuardPost) => {
+            return (
+                "AZTECH GUARD POST".into(),
+                vec![
+                    Entry(format!("Guard fights Zara staff within {GUARD_RANGE_TILES} tiles"), String::new(), None),
+                    Entry(format!("{GUARD_DAMAGE} hit every {GUARD_HIT_SECONDS}s"), String::new(), None),
+                ],
+            )
+        }
         Some(Site::Launcher) => {
             return (
                 "KHYRSOS MACH 2.6 RAIL-LAUNCHER".into(),
@@ -258,6 +267,11 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 "Build Skebob drone pad".into(),
                 format!("{DRONE_PAD_COST}g"),
                 (ctx.gold >= DRONE_PAD_COST).then_some(TileAction::BuildDronePad),
+            ));
+            list.push(Entry(
+                "Build AzTech Guard Post".into(),
+                format!("{GUARD_POST_COST}g"),
+                (ctx.gold >= GUARD_POST_COST).then_some(TileAction::BuildGuardPost),
             ));
             for (label, cost, action) in [
                 ("Hire Selim Kerimov (CEO)", KERIMOV_COST, TileAction::BuildKerimov),
@@ -348,7 +362,7 @@ pub fn rebuild_tile_menu(
         interceptor_here: icpt_q.iter().any(|s| s.x == x && s.y == y),
         site_here: stables_q
             .iter()
-            .find(|s| s.x == x && s.y == y && s.site.late_game())
+            .find(|s| s.x == x && s.y == y && (s.site.late_game() || s.site == Site::GuardPost))
             .map(|s| s.site),
         azertech: progress.azertech(),
         kerimov_hired: stables_q.iter().any(|s| s.site == Site::KerimovHq),
@@ -541,11 +555,12 @@ pub fn apply_tile_actions(
                 let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
                 let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y);
             }
-            TileAction::BuildStable | TileAction::BuildDronePad | TileAction::BuildKerimov | TileAction::BuildLauncher => {
+            TileAction::BuildStable | TileAction::BuildDronePad | TileAction::BuildKerimov | TileAction::BuildLauncher | TileAction::BuildGuardPost => {
                 let site = match ev.action {
                     TileAction::BuildStable => Site::Stable,
                     TileAction::BuildDronePad => Site::DronePad,
                     TileAction::BuildKerimov => Site::KerimovHq,
+                    TileAction::BuildGuardPost => Site::GuardPost,
                     _ => Site::Launcher,
                 };
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
