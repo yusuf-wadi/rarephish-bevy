@@ -58,6 +58,8 @@ pub fn ghost_army_hotkey(
     mut shrimp: ResMut<ShrimpMarket>,
     raiders_q: Query<Entity, With<Raider>>,
     turbines_q: Query<Entity, With<ZaraTurbine>>,
+    staff_q: Query<Entity, With<super::staff::ZaraStaff>>,
+    mut staff_hits: EventWriter<crate::events::StaffHitEvent>,
     (mut bonks, mut started, mut ended, mut called): (
         EventWriter<RaiderBonkedEvent>,
         EventWriter<LoreEventStarted>,
@@ -82,6 +84,10 @@ pub fn ghost_army_hotkey(
     started.send(LoreEventStarted { event: ActiveLoreEvent::GhostArmyCounterattack });
     for raider in raiders_q.iter() {
         bonks.send(RaiderBonkedEvent { raider });
+    }
+    // The Ghost Army fires every Zara employee on the map.
+    for staff in staff_q.iter() {
+        staff_hits.send(crate::events::StaffHitEvent { staff, damage: u32::MAX });
     }
     for t in turbines_q.iter() {
         commands.entity(t).despawn_recursive();

@@ -11,6 +11,7 @@
 //! - `mood`: dozing at night, burnout, and the Hustle Surge a click buys
 //! - `pointer`: cursor tracking, hover tooltips, drag-to-market
 //! - `couriers`: 5G Horse stables and couriers, Steppe Roads
+//! - `staff`: Zara employees who walk in to raid; guards, launchers and interceptors fight them
 //! - `zara`: Zara Wind Maxing turbines that rise in the storm
 //! - `ghost_army`: market demand, the Bulgarian Ghost Army (G), Auto-Dispatch
 //! - `azertech`: lore stages, Selim Kerimov, Khyrsos launchers, interceptors, Agartha
@@ -32,6 +33,7 @@ pub mod placement;
 pub mod pointer;
 pub mod raiders;
 pub mod shrimp;
+pub mod staff;
 pub mod zara;
 
 pub use azertech::*;
@@ -49,4 +51,5 @@ pub use placement::*;
 pub use pointer::*;
 pub use raiders::*;
 pub use shrimp::*;
+pub use staff::*;
 pub use zara::*;

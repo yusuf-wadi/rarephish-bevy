@@ -802,6 +802,8 @@ pub enum TileAction {
     BuildLauncher,
     /// Fit the drone pad here with a Skebob Escape Interceptor.
     Interceptor,
+    /// Build an AzTech Guard Post here.
+    BuildGuardPost,
 }
 
 #[derive(Component)]

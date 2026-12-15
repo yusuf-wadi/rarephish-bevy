@@ -13,6 +13,7 @@ pub mod palette;
 pub mod pixel;
 pub mod raider;
 pub mod shrimp;
+pub mod staff;
 pub mod terrain;
 pub mod uncles;
 pub mod zara;
@@ -64,9 +65,17 @@ pub struct WorldArt {
     pub turbine_blades: Handle<Image>,
     pub kerimov: Handle<Image>,
     pub launcher: Handle<Image>,
+    /// Zara employees and AzTech guards: two walk frames each.
+    pub staff: HashMap<staff::StaffLook, [Handle<Image>; 2]>,
+    pub guard_post: Handle<Image>,
+    pub hit_spark: Handle<Image>,
 }
 
 impl WorldArt {
+    pub fn staff_frame(&self, look: staff::StaffLook, frame: usize) -> Handle<Image> {
+        self.staff[&look][frame % 2].clone()
+    }
+
     pub fn rod(&self, facing: IVec2) -> Handle<Image> {
         self.rods[&facing].clone()
     }
@@ -107,6 +116,12 @@ pub fn load_ui_assets(
         turbine_blades: images.add(zara::blades()),
         kerimov: images.add(azertech::kerimov()),
         launcher: images.add(azertech::launcher()),
+        staff: staff::StaffLook::ALL
+            .into_iter()
+            .map(|look| (look, staff::frames(look).map(|f| images.add(f))))
+            .collect(),
+        guard_post: images.add(staff::guard_post()),
+        hit_spark: images.add(staff::hit_spark()),
     });
 
     commands.insert_resource(UiAssets {

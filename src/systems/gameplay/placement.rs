@@ -296,7 +296,7 @@ pub(crate) fn try_build_stable(
         Site::DronePad => {
             super::couriers::spawn_stable(commands, world_art, ui, x, y, CourierKind::Drone);
         }
-        Site::KerimovHq | Site::Launcher => super::azertech::spawn_site(commands, world_art, x, y, site),
+        Site::KerimovHq | Site::Launcher | Site::GuardPost => super::azertech::spawn_site(commands, world_art, x, y, site),
     }
     Ok(())
 }
@@ -326,6 +326,7 @@ pub(crate) fn crew_slots<'a>(uncles: impl Iterator<Item = &'a Uncle>, x: usize, 
 /// them if they doze) and start a drag toward the market; or hire / dig on an
 /// empty tile with the build chosen in the hire panel.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
@@ -339,12 +340,17 @@ pub fn handle_board_click(
     mut game_state: ResMut<GameState>,
     selected_build: Res<SelectedBuild>,
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
-    (raiders_q, turbines_q): (Query<(Entity, &Transform), With<Raider>>, Query<(Entity, &super::zara::ZaraTurbine)>),
-    (mut pond_built, mut bonked, mut woken, mut turbine_hits): (
+    (raiders_q, turbines_q, staff_q): (
+        Query<(Entity, &Transform), With<Raider>>,
+        Query<(Entity, &super::zara::ZaraTurbine)>,
+        Query<(Entity, &super::staff::ZaraStaff)>,
+    ),
+    (mut pond_built, mut bonked, mut woken, mut turbine_hits, mut staff_hits): (
         EventWriter<ShrimpPondBuiltEvent>,
         EventWriter<RaiderBonkedEvent>,
         EventWriter<UncleWokenEvent>,
         EventWriter<TurbineHitEvent>,
+        EventWriter<crate::events::StaffHitEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
     (market_q, lease, stables_q, roads, progress): (
@@ -369,6 +375,17 @@ pub fn handle_board_click(
         })
     {
         bonked.send(RaiderBonkedEvent { raider });
+        return;
+    }
+
+    // Zara staff stand on their tile: hit-test their middle. One click, one bonk.
+    if let Some((staff, _)) = staff_q
+        .iter()
+        .map(|(e, s)| (e, (s.pos + Vec2::Y * super::staff::STAFF_DRAW.y * 0.5).distance(world_pos)))
+        .filter(|(_, d)| *d <= STAFF_CLICK_RADIUS)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        staff_hits.send(crate::events::StaffHitEvent { staff, damage: 1 });
         return;
     }
 

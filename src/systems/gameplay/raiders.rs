@@ -278,24 +278,49 @@ pub fn float_text_system(
 }
 
 /// "2 Wind Maxers raiding · click to bonk" over the board while any are out.
-pub fn update_raid_alert(raiders_q: Query<&Raider>, mut alert_q: Query<(&mut Text, &mut Visibility), With<RaidAlertText>>) {
+pub fn update_raid_alert(
+    raiders_q: Query<&Raider>,
+    staff_q: Query<&super::staff::ZaraStaff>,
+    mut alert_q: Query<(&mut Text, &mut Visibility), With<RaidAlertText>>,
+) {
     let Ok((mut text, mut vis)) = alert_q.get_single_mut() else { return };
-    let n = raiders_q.iter().count();
-    if n == 0 {
+    let value = raid_alert_label(raiders_q.iter().count(), staff_q.iter().count());
+    if value.is_empty() {
         *vis = Visibility::Hidden;
         return;
     }
     *vis = Visibility::Inherited;
-    let label = if n == 1 { "1 WIND MAXER RAIDING".to_string() } else { format!("{n} WIND MAXERS RAIDING") };
-    let value = format!("{label} · CLICK TO BONK");
     if text.sections[0].value != value {
         text.sections[0].value = value;
     }
 }
 
+/// "2 WIND MAXERS + 3 ZARA STAFF RAIDING · CLICK TO BONK", or "" when the map is clear.
+pub fn raid_alert_label(maxers: usize, staff: usize) -> String {
+    let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    let parts: Vec<String> = [
+        (maxers > 0).then(|| plural(maxers, "WIND MAXER", "WIND MAXERS")),
+        (staff > 0).then(|| format!("{staff} ZARA STAFF")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("{} RAIDING · CLICK TO BONK", parts.join(" + "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raid_alert_counts_both_kinds() {
+        assert_eq!(raid_alert_label(0, 0), "");
+        assert_eq!(raid_alert_label(1, 0), "1 WIND MAXER RAIDING · CLICK TO BONK");
+        assert_eq!(raid_alert_label(2, 3), "2 WIND MAXERS + 3 ZARA STAFF RAIDING · CLICK TO BONK");
+    }
 
     #[test]
     fn step_toward_arrives_without_overshooting() {
