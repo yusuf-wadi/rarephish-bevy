@@ -125,8 +125,12 @@ impl WorldSeed {
 /// What a click on an empty tile builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildSelection {
-    /// Hire this uncle onto a coast tile.
+    /// Nothing armed: clicks select.
+    None,
+    /// Hire this uncle into a dock's crew.
     Uncle(UncleType),
+    /// Build a new dock on an empty slot.
+    Dock,
     /// Dig a shrimp pond on a steppe tile.
     ShrimpPond,
     /// Paint Steppe Road tiles (hold and sweep).
@@ -146,7 +150,7 @@ pub struct SelectedBuild(pub BuildSelection);
 
 impl Default for SelectedBuild {
     fn default() -> Self {
-        Self(BuildSelection::Uncle(UncleType::Mongolian))
+        Self(BuildSelection::None)
     }
 }
 

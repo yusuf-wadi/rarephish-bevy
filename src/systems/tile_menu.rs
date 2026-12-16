@@ -105,6 +105,10 @@ struct MenuCtx<'a> {
     /// The Azerbaijan Tech stage is open.
     azertech: bool,
     kerimov_hired: bool,
+    docks: &'a crate::systems::gameplay::Docks,
+    research: &'a crate::systems::gameplay::Research,
+    /// The dock whose beach tile or pier this is.
+    dock: Option<usize>,
 }
 
 /// The entries a tile offers right now.
@@ -138,7 +142,9 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
             can_sprint(uncle).then_some(TileAction::Sprint(e)),
         ));
         list.push(Entry("Let cheapest fish go".into(), String::new(), has_fish.then_some(TileAction::LetGoCheapest(e))));
+        use crate::systems::gameplay::Tech;
         match BOOTS_COSTS.get(uncle.boots as usize) {
+            Some(_) if !ctx.research.has(Tech::Boots) => list.push(Entry("Fishing Boots".into(), "R&D".into(), None)),
             Some(&cost) => list.push(Entry(
                 format!("Fishing Boots Lv {}", uncle.boots + 1),
                 format!("{cost}g"),
@@ -148,6 +154,8 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         if uncle.crt {
             list.push(Entry("CRT-Stasis Basket fitted".into(), "-50% ramp".into(), None));
+        } else if !ctx.research.has(Tech::CrtBasket) {
+            list.push(Entry("CRT-Stasis Basket".into(), "R&D".into(), None));
         } else {
             list.push(Entry(
                 "CRT-Stasis Basket".into(),
@@ -155,14 +163,13 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 (ctx.gold >= CRT_BASKET_COST).then_some(TileAction::CrtBasket(e)),
             ));
         }
-        list.push(Entry(format!("Auto: {}", uncle.auto.label()), format!("> {}", short_auto(uncle.auto.next())), Some(TileAction::CycleAuto(e))));
         match uncle.mood {
             UncleMood::Dozing => list.push(Entry("Wake up".into(), "2x 10s".into(), Some(TileAction::Wake(e)))),
             UncleMood::Burnout(s) => list.push(Entry("Burnt out".into(), format!("{:.0}s", s.ceil()), None)),
             _ => {}
         }
-        // Room for more crew on this tile?
-        let crew = ctx.uncles.iter().filter(|(_, u)| u.x == x && u.y == y).count();
+        // Room for more crew on this dock?
+        let crew = ctx.uncles.iter().filter(|(_, u)| u.x == uncle.x && u.y == uncle.y).count();
         if crew < CREW_MAX && fishing {
             for &u in UncleType::ALL.iter() {
                 list.push(Entry(
@@ -174,6 +181,9 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         return (format!("{} · CREW {crew}/{CREW_MAX}", uncle.uncle_type.name().to_uppercase()), list);
     }
+    if let Some(i) = ctx.dock {
+        return dock_entries(i, ctx);
+    }
     if ctx.market.is_some_and(|m| m.covers(x, y)) {
         return ("RARE FISH MARKET".into(), vec![Entry("Drag uncles here to sell".into(), String::new(), None)]);
     }
@@ -181,8 +191,8 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         let mut list = vec![Entry("One Air-Fryer drone: flies straight".into(), String::new(), None)];
         list.push(if ctx.interceptor_here {
             Entry("Escape Interceptor fitted".into(), format!("{INTERCEPTOR_RANGE_TILES:.0} tiles"), None)
-        } else if !ctx.azertech {
-            Entry("Escape Interceptor".into(), "AZER TECH".into(), None)
+        } else if !ctx.research.has(crate::systems::gameplay::Tech::Interceptor) {
+            Entry("Escape Interceptor".into(), "R&D".into(), None)
         } else {
             Entry(
                 "Fit Escape Interceptor".into(),
@@ -223,23 +233,47 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
             vec![Entry(format!("{} euro shrimp unit(s)", pond.euro_shrimp_units), String::new(), None)],
         );
     }
+    use crate::systems::gameplay::{is_village_plot, Tech};
+    let has = |t: Tech| ctx.research.has(t);
+    let road = |list: &mut Vec<Entry>| {
+        if ctx.pavable {
+            list.push(if has(Tech::Roads) {
+                Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad))
+            } else {
+                Entry("Pave Steppe Road".into(), "R&D".into(), None)
+            });
+        }
+    };
+    // A buildable item: R&D first, then gold.
+    let item = |label: &str, cost: u32, tech: Tech, action: TileAction| {
+        if !has(tech) {
+            Entry(label.into(), "R&D".into(), None)
+        } else {
+            Entry(label.into(), format!("{cost}g"), (ctx.gold >= cost).then_some(action))
+        }
+    };
     match ctx.grid.at(x as i32, y as i32) {
         Some(TileType::CoastalLand) if !ctx.taken => {
-            let mut list: Vec<Entry> = UncleType::ALL
-                .iter()
-                .map(|&u| Entry(format!("Hire {}", u.name()), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::Hire(u))))
-                .collect();
-            if ctx.pavable {
-                list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
+            let mut list = vec![Entry("Crews work from the docks".into(), String::new(), None)];
+            road(&mut list);
+            ("BEACH".into(), list)
+        }
+        Some(TileType::InlandLand) if !ctx.taken && is_village_plot(x, y) => {
+            let mut list = vec![
+                item("Dig shrimp pond", SHRIMP_POND_COST, Tech::Pond, TileAction::DigPond),
+                item("Build 5G Horse stable", HORSE_STABLE_COST, Tech::Horse, TileAction::BuildStable),
+                item("Build Skebob drone pad", DRONE_PAD_COST, Tech::Drone, TileAction::BuildDronePad),
+            ];
+            if ctx.kerimov_hired {
+                list.push(Entry("Selim Kerimov is hired".into(), String::new(), None));
+            } else {
+                list.push(item("Hire Selim Kerimov (CEO)", KERIMOV_COST, Tech::Kerimov, TileAction::BuildKerimov));
             }
-            ("COAST · CREW 0/3".into(), list)
+            list.push(item("Build Khyrsos rail-launcher", KHYRSOS_COST, Tech::Khyrsos, TileAction::BuildLauncher));
+            ("VILLAGE PLOT".into(), list)
         }
         Some(TileType::InlandLand) if !ctx.taken => {
-            let mut list = vec![Entry(
-                "Dig shrimp pond".into(),
-                format!("{SHRIMP_POND_COST}g"),
-                (ctx.gold >= SHRIMP_POND_COST).then_some(TileAction::DigPond),
-            )];
+            let mut list = vec![];
             let fits = market_fits(&ctx.grid.0, ctx.lease, tile.as_ivec2(), TileType::InlandLand)
                 && !ctx.market.is_some_and(|m| m.min() == tile.as_ivec2());
             if fits {
@@ -249,30 +283,9 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                     (ctx.gold >= MARKET_MOVE_COST && ctx.road_clear).then_some(TileAction::MoveMarket),
                 ));
             }
-            list.push(Entry(
-                "Build 5G Horse stable".into(),
-                format!("{HORSE_STABLE_COST}g"),
-                (ctx.gold >= HORSE_STABLE_COST).then_some(TileAction::BuildStable),
-            ));
-            list.push(Entry(
-                "Build Skebob drone pad".into(),
-                format!("{DRONE_PAD_COST}g"),
-                (ctx.gold >= DRONE_PAD_COST).then_some(TileAction::BuildDronePad),
-            ));
-            for (label, cost, action) in [
-                ("Hire Selim Kerimov (CEO)", KERIMOV_COST, TileAction::BuildKerimov),
-                ("Build Khyrsos rail-launcher", KHYRSOS_COST, TileAction::BuildLauncher),
-            ] {
-                if !ctx.azertech {
-                    list.push(Entry(label.into(), "AZER TECH".into(), None));
-                } else if action == TileAction::BuildKerimov && ctx.kerimov_hired {
-                    list.push(Entry("Selim Kerimov is hired".into(), String::new(), None));
-                } else {
-                    list.push(Entry(label.into(), format!("{cost}g"), (ctx.gold >= cost).then_some(action)));
-                }
-            }
-            if ctx.pavable {
-                list.push(Entry("Pave Steppe Road".into(), format!("{ROAD_COST}g"), (ctx.gold >= ROAD_COST).then_some(TileAction::PaveRoad)));
+            road(&mut list);
+            if list.is_empty() {
+                list.push(Entry("Build on the marked plots".into(), String::new(), None));
             }
             ("STEPPE".into(), list)
         }
@@ -280,6 +293,41 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         Some(TileType::Water) => ("CASPIAN WATER".into(), vec![Entry("Nothing to build on water".into(), String::new(), None)]),
         _ => ("".into(), vec![]),
     }
+}
+
+/// A dock's beach tile or pier: hire into its crew, set its orders, or build it.
+fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
+    use crate::systems::gameplay::{dock_in_lease, Tech};
+    if !ctx.docks.is_built(i) {
+        let cost = ctx.docks.next_cost();
+        let list = if dock_in_lease(ctx.lease, i) {
+            vec![Entry("Build dock".into(), format!("{cost}g"), (ctx.gold >= cost).then_some(TileAction::BuildDock(i)))]
+        } else {
+            vec![Entry("Lease this stretch first".into(), String::new(), None)]
+        };
+        return (format!("DOCK SLOT {}", i + 1), list);
+    }
+    let crew = ctx.uncles.iter().filter(|(_, u)| crate::systems::gameplay::dock_of(u) == Some(i)).count();
+    let mut list: Vec<Entry> = if crew < CREW_MAX {
+        UncleType::ALL
+            .iter()
+            .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::HireAtDock(i, u))))
+            .collect()
+    } else {
+        vec![Entry("Crew is full".into(), format!("{CREW_MAX}/{CREW_MAX}"), None)]
+    };
+    let orders = ctx.docks.orders(i);
+    if ctx.research.has(Tech::Foreman) {
+        list.push(Entry(format!("Sell: {}", orders.sell.label()), format!("> {}", short_auto(orders.sell.next())), Some(TileAction::CycleDockSell(i))));
+        list.push(Entry(
+            "Hold for rares".into(),
+            if orders.hold_rares { "ON".into() } else { "OFF".into() },
+            Some(TileAction::ToggleHoldRares(i)),
+        ));
+    } else {
+        list.push(Entry("Standing orders".into(), "R&D".into(), None));
+    }
+    (format!("DOCK {} · CREW {crew}/{CREW_MAX}", i + 1), list)
 }
 
 fn short(u: UncleType) -> &'static str {
@@ -320,6 +368,7 @@ pub fn rebuild_tile_menu(
     uncles_q: Query<(Entity, &Uncle)>,
     ponds_q: Query<&ShrimpPond>,
     market_q: Query<&MarketTile>,
+    (docks, research): (Res<crate::systems::gameplay::Docks>, Res<crate::systems::gameplay::Research>),
 ) {
     if !menu.dirty {
         return;
@@ -352,6 +401,9 @@ pub fn rebuild_tile_menu(
             .map(|s| s.site),
         azertech: progress.azertech(),
         kerimov_hired: stables_q.iter().any(|s| s.site == Site::KerimovHq),
+        docks: &docks,
+        research: &research,
+        dock: crate::systems::gameplay::dock_at_tile(&grid.0, x, y),
     };
     let (title, entries) = entries_for(tile, world, &ctx);
     if entries.is_empty() {
@@ -444,6 +496,26 @@ pub fn tile_menu_buttons(
     }
 }
 
+/// Hires into dock `i`, filling the first free pier spot.
+#[allow(clippy::too_many_arguments)]
+fn hire_at(
+    commands: &mut Commands,
+    ui: &UiAssets,
+    world_art: &WorldArt,
+    game_state: &mut GameState,
+    grid: &TileGrid,
+    lease: &LandLease,
+    docks: &crate::systems::gameplay::Docks,
+    uncles_q: &Query<(Entity, &mut Uncle)>,
+    uncle_type: UncleType,
+    i: usize,
+    rod_tier: usize,
+) {
+    let site = crate::systems::gameplay::dock_site(&grid.0, i);
+    let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), site.x as usize, site.y as usize);
+    let _ = try_hire(commands, ui, world_art, game_state, grid, lease, docks, &crew, uncle_type, i, rod_tier);
+}
+
 /// Carries out tile-menu actions.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_tile_actions(
@@ -471,6 +543,11 @@ pub fn apply_tile_actions(
         EventWriter<UncleWokenEvent>,
         EventWriter<FishDiscardedEvent>,
         EventWriter<LandLeasedEvent>,
+    ),
+    (mut docks, research, mut selected_dock): (
+        ResMut<crate::systems::gameplay::Docks>,
+        Res<crate::systems::gameplay::Research>,
+        ResMut<crate::systems::gameplay::SelectedDock>,
     ),
 ) {
     for ev in actions.read() {
@@ -538,8 +615,32 @@ pub fn apply_tile_actions(
                 }
             }
             TileAction::Hire(uncle_type) => {
-                let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
-                let _ = try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y);
+                // From an uncle's menu: into that uncle's dock.
+                if let Some(i) = crate::systems::gameplay::dock_at_tile(&grid.0, x, y) {
+                    hire_at(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &docks, &uncles_q, uncle_type, i, research.rod_tier());
+                }
+            }
+            TileAction::HireAtDock(i, uncle_type) => {
+                hire_at(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &docks, &uncles_q, uncle_type, i, research.rod_tier());
+            }
+            TileAction::BuildDock(i) => {
+                if crate::systems::gameplay::try_build_dock(&mut game_state, &lease, &mut docks, i).is_ok() {
+                    selected_dock.0 = Some(i);
+                }
+            }
+            TileAction::CycleDockSell(i) => {
+                if research.has(crate::systems::gameplay::Tech::Foreman) {
+                    if let Some(Some(o)) = docks.built.get_mut(i) {
+                        o.sell = o.sell.next();
+                    }
+                }
+            }
+            TileAction::ToggleHoldRares(i) => {
+                if research.has(crate::systems::gameplay::Tech::Foreman) {
+                    if let Some(Some(o)) = docks.built.get_mut(i) {
+                        o.hold_rares = !o.hold_rares;
+                    }
+                }
             }
             TileAction::BuildStable | TileAction::BuildDronePad | TileAction::BuildKerimov | TileAction::BuildLauncher => {
                 let site = match ev.action {
@@ -550,19 +651,28 @@ pub fn apply_tile_actions(
                 };
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
                 let hired = stables_q.iter().any(|s| s.site == Site::KerimovHq);
-                let allowed = crate::systems::gameplay::site_allowed(site, &progress, hired);
+                let tech = match site {
+                    Site::Stable => crate::systems::gameplay::Tech::Horse,
+                    Site::DronePad => crate::systems::gameplay::Tech::Drone,
+                    Site::KerimovHq => crate::systems::gameplay::Tech::Kerimov,
+                    Site::Launcher => crate::systems::gameplay::Tech::Khyrsos,
+                };
+                let allowed = crate::systems::gameplay::site_allowed(site, &progress, hired) && research.has(tech);
                 let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed);
             }
             TileAction::Interceptor => {
                 let pad = pads_q.iter().find(|(_, s)| s.x == x && s.y == y && s.site == Site::DronePad);
                 if let Some((e, _)) = pad {
-                    if progress.azertech() && game_state.gold >= INTERCEPTOR_COST {
+                    if research.has(crate::systems::gameplay::Tech::Interceptor) && game_state.gold >= INTERCEPTOR_COST {
                         game_state.gold -= INTERCEPTOR_COST;
                         commands.entity(e).insert(crate::systems::gameplay::Interceptor::default());
                     }
                 }
             }
             TileAction::CrtBasket(e) => {
+                if !research.has(crate::systems::gameplay::Tech::CrtBasket) {
+                    continue;
+                }
                 if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
                     if !uncle.crt && game_state.gold >= CRT_BASKET_COST {
                         game_state.gold -= CRT_BASKET_COST;
@@ -576,6 +686,9 @@ pub fn apply_tile_actions(
                 }
             }
             TileAction::PaveRoad => {
+                if !research.has(crate::systems::gameplay::Tech::Roads) {
+                    continue;
+                }
                 let at = IVec2::new(x as i32, y as i32);
                 let ok = can_pave(&grid, &lease, &roads, &(ponds_q.to_readonly(), market_q.to_readonly(), stables_q.to_readonly()), at);
                 if ok && game_state.gold >= ROAD_COST {
@@ -584,6 +697,9 @@ pub fn apply_tile_actions(
                 }
             }
             TileAction::Boots(e) => {
+                if !research.has(crate::systems::gameplay::Tech::Boots) {
+                    continue;
+                }
                 if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
                     if let Some(&cost) = BOOTS_COSTS.get(uncle.boots as usize) {
                         if game_state.gold >= cost {
@@ -594,6 +710,9 @@ pub fn apply_tile_actions(
                 }
             }
             TileAction::DigPond => {
+                if !research.has(crate::systems::gameplay::Tech::Pond) {
+                    continue;
+                }
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
                 let _ = try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built);
             }
@@ -645,7 +764,15 @@ mod tests {
             site_here: None,
             azertech: false,
             kerimov_hired: false,
+            docks: Box::leak(Box::default()),
+            research: Box::leak(Box::default()),
+            dock: crate::systems::gameplay::dock_at_tile(&grid.0, 0, 0),
         }
+    }
+
+    /// Land up to row 10, sea above.
+    fn coast_grid() -> TileGrid {
+        TileGrid((0..TILE_HEIGHT).map(|y| vec![if y <= 10 { TileType::CoastalLand } else { TileType::Water }; TILE_WIDTH]).collect())
     }
 
     fn full_grid(t: TileType) -> TileGrid {
@@ -653,27 +780,46 @@ mod tests {
     }
 
     #[test]
-    fn coast_offers_hires_greyed_out_when_poor() {
-        let grid = full_grid(TileType::CoastalLand);
+    fn dock_offers_hires_greyed_out_when_poor() {
+        let grid = coast_grid();
         let lease = LandLease::default();
-        let (min, _) = lease.bounds();
-        let world = crate::systems::tilemap::tile_world_pos(min.x as usize, min.y as usize);
-        let (title, list) = entries_for(min, world, &ctx(&grid, &lease, 100, &[], false));
-        assert!(title.starts_with("COAST"));
-        assert_eq!(list.len(), 4);
-        assert_eq!(list[0].2, Some(TileAction::Hire(UncleType::Mongolian)));
+        let i = START_DOCKS[0];
+        let tile = UVec2::new(DOCK_XS[i] as u32, 12);
+        let world = crate::systems::tilemap::tile_world_pos(tile.x as usize, 12);
+        let c = MenuCtx { dock: Some(i), ..ctx(&grid, &lease, 100, &[], false) };
+        let (title, list) = entries_for(tile, world, &c);
+        assert!(title.starts_with("DOCK"));
+        assert_eq!(list[0].2, Some(TileAction::HireAtDock(i, UncleType::Mongolian)));
         assert_eq!(list[1].2, None, "Somali costs 150");
+        assert!(list.iter().any(|e| e.0 == "Standing orders" && e.2.is_none()), "orders need the Foreman");
+    }
+
+    #[test]
+    fn empty_dock_slot_offers_a_dock_and_plots_wait_for_research() {
+        let grid = coast_grid();
+        let lease = LandLease::default();
+        let i = (0..DOCK_XS.len()).find(|&i| crate::systems::gameplay::dock_in_lease(&lease, i) && !START_DOCKS.contains(&i)).unwrap();
+        let tile = UVec2::new(DOCK_XS[i] as u32, 10);
+        let c = MenuCtx { dock: Some(i), ..ctx(&grid, &lease, 1000, &[], false) };
+        let (_, list) = entries_for(tile, Vec2::ZERO, &c);
+        assert_eq!(list[0].2, Some(TileAction::BuildDock(i)));
+        let steppe = full_grid(TileType::InlandLand);
+        let plot = UVec2::new(30, VILLAGE_PLOT_ROWS[0] as u32);
+        let (title, list) = entries_for(plot, Vec2::ZERO, &ctx(&steppe, &lease, 10_000, &[], false));
+        assert_eq!(title, "VILLAGE PLOT");
+        assert!(list.iter().all(|e| e.2.is_none()), "nothing researched yet");
     }
 
     #[test]
     fn dozing_uncle_offers_wake_and_crew_but_empty_basket_cant_go() {
-        let grid = full_grid(TileType::CoastalLand);
+        let grid = coast_grid();
         let lease = LandLease::default();
-        let (min, _) = lease.bounds();
-        let u = uncle_at_tile(min.x as usize, min.y as usize, UncleMood::Dozing);
+        let i = START_DOCKS[0];
+        let u = uncle_at_tile(DOCK_XS[i], 10, UncleMood::Dozing);
         let e = Entity::from_raw(7);
         let uncles = [(e, &u)];
-        let (_, list) = entries_for(min, u.pos, &ctx(&grid, &lease, 0, &uncles, true));
+        let tile = UVec2::new(DOCK_XS[i] as u32, 10);
+        let (_, list) = entries_for(tile, u.pos, &ctx(&grid, &lease, 0, &uncles, true));
         assert!(list.iter().any(|en| en.2 == Some(TileAction::Wake(e))));
         assert!(list.iter().any(|en| en.0 == "Send to market" && en.2.is_none()));
         assert!(list.iter().any(|en| en.0.starts_with("Add Mongolian")));

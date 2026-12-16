@@ -73,6 +73,9 @@ fn main() {
         .init_resource::<Progress>()
         .init_resource::<KerimovAura>()
         .init_resource::<Streaks>()
+        .init_resource::<gameplay::Docks>()
+        .init_resource::<gameplay::SelectedDock>()
+        .init_resource::<gameplay::Research>()
         .configure_sets(
             Update,
             (
@@ -105,6 +108,7 @@ fn main() {
             catch_feed::fishdex_hotkey,
             tilemap::regenerate_world_if_empty,
             gameplay::sync_market_stall,
+            gameplay::sync_docks,
             gameplay::remove_fish_from_basket,
             ui::handle_uncle_selection,
             ui::uncle_hotkeys,
@@ -128,6 +132,7 @@ fn main() {
             gameplay::turbine_system,
             gameplay::market_demand_system,
             (gameplay::sync_kerimov_aura, gameplay::tick_azertech),
+            (gameplay::apply_dock_orders, gameplay::hold_rares_system),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -181,6 +186,7 @@ fn main() {
             ui::update_demand_ui,
             gameplay::azertech_visuals,
             gameplay::update_stage_text,
+            gameplay::sync_rods,
         ).in_set(GameSet::UiSync))
         .run();
 }

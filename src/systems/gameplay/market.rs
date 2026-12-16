@@ -33,7 +33,10 @@ pub fn sync_market_stall(
         .0
         .take()
         .filter(|&p| market_fits(&grid.0, &lease, p, TileType::InlandLand) || market_fits(&grid.0, &lease, p, TileType::CoastalLand))
-        .unwrap_or_else(|| choose_market_site(&grid.0, &lease));
+        .unwrap_or_else(|| {
+            let home = IVec2::new(MARKET_AT.0 as i32, MARKET_AT.1 as i32);
+            if market_fits(&grid.0, &lease, home, TileType::InlandLand) { home } else { choose_market_site(&grid.0, &lease) }
+        });
     spawn_market(&mut commands, &world_art, MarketTile { x: at.x as usize, y: at.y as usize });
 }
 
@@ -385,7 +388,7 @@ mod tests {
     }
 
     fn all() -> LandLease {
-        LandLease { level: 2 }
+        LandLease { level: LEASE_RINGS.len() - 1 }
     }
 
     #[test]

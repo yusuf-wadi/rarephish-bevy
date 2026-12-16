@@ -9,16 +9,17 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 use crate::art::{palette, UiAssets, WorldArt};
-use crate::components::{Fish, RaidPortal, Raider, SaveStatusText, ShrimpPond, Tile, TileType, Uncle, UncleType, WorldBoard};
+use crate::components::{Fish, RaidPortal, Raider, SaveStatusText, ShrimpPond, Tile, Uncle, UncleType, WorldBoard};
 use crate::constants::*;
 use crate::resources::{
     ActiveLoreEvent, DayNightCycle, FishDex, GameState, LoreEventDirector, ShrimpMarket, WorldSeed,
 };
-use crate::systems::gameplay::{choose_facing, spawn_shrimp_pond, spawn_uncle};
+use crate::systems::gameplay::{spawn_shrimp_pond, spawn_uncle};
 use crate::systems::tilemap::{spawn_world, tile_world_pos};
 
 /// 2: 48x32 canvas, lease rings, 2x2 market, uncle crews.
-pub const SAVE_VERSION: u32 = 2;
+/// 3: 64x20 coastline, docks with crews of four and orders, R&D research.
+pub const SAVE_VERSION: u32 = 3;
 
 pub fn save_path() -> PathBuf {
     PathBuf::from("saves").join("rarephish.ron")
@@ -67,6 +68,12 @@ pub struct SaveGame {
     /// Lifetime gold, God-Frequency CRT Relics and ascensions.
     #[serde(default)]
     pub progress: crate::resources::Progress,
+    /// Built docks and their standing orders.
+    #[serde(default)]
+    pub docks: crate::systems::gameplay::Docks,
+    /// Researched chips on the AzTech R&D board.
+    #[serde(default)]
+    pub research: crate::systems::gameplay::Research,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -202,6 +209,8 @@ pub fn ascension_save(seed: u64, dex: &FishDex, progress: &crate::resources::Pro
             relics: progress.relics + progress.relics_on_ascend(),
             ascensions: progress.ascensions + 1,
         },
+        docks: Default::default(),
+        research: Default::default(),
     }
 }
 
@@ -278,6 +287,7 @@ pub fn save_load_hotkeys(
         Res<crate::resources::Progress>,
         Query<&crate::systems::gameplay::Stable, With<crate::systems::gameplay::Interceptor>>,
     ),
+    (docks, research): (Res<crate::systems::gameplay::Docks>, Res<crate::systems::gameplay::Research>),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
         let mut signatures: Vec<String> = fishdex.discovered_signatures.iter().cloned().collect();
@@ -341,6 +351,8 @@ pub fn save_load_hotkeys(
             launchers: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::Launcher).map(|s| (s.x, s.y)).collect(),
             interceptors: extra.7.iter().map(|s| (s.x, s.y)).collect(),
             progress: extra.6.clone(),
+            docks: docks.clone(),
+            research: research.clone(),
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -387,6 +399,11 @@ pub fn apply_pending_load(
         ResMut<crate::resources::Progress>,
         Option<Res<Ascending>>,
     ),
+    (mut docks, mut research, mut selected_dock): (
+        ResMut<crate::systems::gameplay::Docks>,
+        ResMut<crate::systems::gameplay::Research>,
+        ResMut<crate::systems::gameplay::SelectedDock>,
+    ),
 ) {
     let Some(pending) = pending else { return };
     let save = pending.0.clone();
@@ -419,6 +436,10 @@ pub fn apply_pending_load(
         crate::systems::gameplay::spawn_site(&mut commands, &world_art, x, y, crate::systems::gameplay::Site::Launcher);
     }
     *progress = save.progress.clone();
+    *docks = save.docks.clone();
+    docks.built.resize(DOCK_XS.len(), None);
+    *research = save.research.clone();
+    selected_dock.0 = None;
     *demand = crate::resources::MarketDemand::default();
     if let Some(walk) = save.demand {
         demand.walk = walk.clamp(DEMAND_MIN, DEMAND_MAX);
@@ -440,11 +461,8 @@ pub fn apply_pending_load(
         if !in_bounds(u.x, u.y) {
             continue;
         }
-        let is_water = |x: i32, y: i32| {
-            x >= 0 && y >= 0 && in_bounds(x as usize, y as usize) && tiles[y as usize][x as usize] == TileType::Water
-        };
-        let facing = choose_facing(u.x, u.y, is_water);
-        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, facing, u.basket.clone(), u.slot, crate::components::UncleKit { boots: u.boots, crt: u.crt, auto: u.auto });
+        let kit = crate::components::UncleKit { boots: u.boots, crt: u.crt, auto: u.auto };
+        spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, u.basket.clone(), u.slot, kit, research.rod_tier());
     }
     for p in &save.ponds {
         if !in_bounds(p.x, p.y) {
@@ -554,6 +572,16 @@ mod tests {
             lease_level: 1,
             market_at: Some((20, 14)),
             ponds: vec![PondSave { x: 7, y: 8, euro_shrimp_units: 1 }],
+            docks: {
+                let mut d = crate::systems::gameplay::Docks::default();
+                d.built[2] = Some(crate::systems::gameplay::DockOrders { sell: crate::components::AutoDispatch::Half, hold_rares: true });
+                d
+            },
+            research: {
+                let mut r = crate::systems::gameplay::Research::default();
+                r.owned.insert(crate::systems::gameplay::Tech::BaitTin);
+                r
+            },
         }
     }
 
@@ -576,6 +604,8 @@ mod tests {
         assert_eq!((save.gold, save.uncles.len(), save.lease_level), (STARTING_GOLD, 0, 0));
         assert_eq!(save.progress, crate::resources::Progress { lifetime_gold: 0, relics: 3, ascensions: 2 });
         assert_eq!(save.fishdex, vec!["a:b:c:d".to_string()]);
+        assert_eq!(save.docks, crate::systems::gameplay::Docks::default());
+        assert_eq!(save.research, crate::systems::gameplay::Research::default());
     }
 
     #[test]

@@ -112,6 +112,11 @@ impl Uncle {
         crate::systems::tilemap::tile_world_pos(self.x, self.y) + crew_offset(self.slot)
     }
 
+    /// The way this uncle casts from the pier.
+    pub fn facing(&self) -> IVec2 {
+        dock_facing(self.slot)
+    }
+
     /// Walking speed in tiles per second, boots included.
     pub fn walk_speed(&self) -> f32 {
         self.uncle_type.walk_speed() * (1.0 + self.boots as f32 * crate::constants::BOOTS_SPEED_STEP)
@@ -123,13 +128,16 @@ impl Uncle {
     }
 }
 
-/// Crew members stack up the tile, alternating left and right.
+/// Crew members stand out along their dock's pier, from the beach tile up,
+/// alternating sides so each casts into open water.
 pub fn crew_offset(slot: u8) -> Vec2 {
-    match slot {
-        0 => Vec2::ZERO,
-        1 => Vec2::new(-12.0, 15.0),
-        _ => Vec2::new(12.0, 30.0),
-    }
+    let side = if slot % 2 == 0 { -1.0 } else { 1.0 };
+    Vec2::new(side * 9.0, crate::constants::TILE_SIZE * (0.95 + slot as f32 * 0.5))
+}
+
+/// Which way a crew member casts: even slots off the west side, odd off the east.
+pub fn dock_facing(slot: u8) -> IVec2 {
+    if slot % 2 == 0 { IVec2::NEG_X } else { IVec2::X }
 }
 
 /// How an uncle feels. Dozing and burnt-out uncles don't fish; a click wakes a
@@ -802,6 +810,14 @@ pub enum TileAction {
     BuildLauncher,
     /// Fit the drone pad here with a Skebob Escape Interceptor.
     Interceptor,
+    /// Hire into dock i's crew.
+    HireAtDock(usize, UncleType),
+    /// Build dock i.
+    BuildDock(usize),
+    /// Step dock i's sell order.
+    CycleDockSell(usize),
+    /// Flip dock i's hold-for-rares order.
+    ToggleHoldRares(usize),
 }
 
 #[derive(Component)]

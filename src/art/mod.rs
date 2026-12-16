@@ -8,6 +8,7 @@ pub mod fishing;
 pub mod icons;
 pub mod lore;
 pub mod courier;
+pub mod docks;
 pub mod market;
 pub mod palette;
 pub mod pixel;
@@ -27,6 +28,8 @@ use crate::resources::ActiveLoreEvent;
 pub struct UiAssets {
     /// Silkscreen: headings and big numbers.
     pub display: Handle<Font>,
+    /// VT323: LCD readouts.
+    pub lcd: Handle<Font>,
     /// JetBrains Mono: body text.
     pub body: Handle<Font>,
     pub body_bold: Handle<Font>,
@@ -47,8 +50,12 @@ pub struct UiAssets {
 /// Board art shared by every uncle.
 #[derive(Resource)]
 pub struct WorldArt {
-    /// Rod, line and bobber overlay for each facing direction (world coords).
-    pub rods: HashMap<IVec2, Handle<Image>>,
+    /// Rod, line and bobber overlay for each rod tier and facing (world coords).
+    pub rods: HashMap<(IVec2, usize), Handle<Image>>,
+    /// A built dock, an empty dock slot, and a free village plot.
+    pub pier: Handle<Image>,
+    pub dock_plot: Handle<Image>,
+    pub plot: Handle<Image>,
     pub selection_bracket: Handle<Image>,
     /// Shrimp pond, two frames that swap on each harvest tick.
     pub pond_frames: [Handle<Image>; 2],
@@ -67,8 +74,8 @@ pub struct WorldArt {
 }
 
 impl WorldArt {
-    pub fn rod(&self, facing: IVec2) -> Handle<Image> {
-        self.rods[&facing].clone()
+    pub fn rod(&self, facing: IVec2, tier: usize) -> Handle<Image> {
+        self.rods[&(facing, tier.min(fishing::ROD_TIERS - 1))].clone()
     }
 }
 
@@ -91,8 +98,12 @@ pub fn load_ui_assets(
     commands.insert_resource(WorldArt {
         rods: fishing::FACING_ORDER
             .into_iter()
-            .map(|f| (f, images.add(fishing::rod_overlay(f))))
+            .flat_map(|f| (0..fishing::ROD_TIERS).map(move |t| (f, t)))
+            .map(|(f, t)| ((f, t), images.add(fishing::rod_overlay(f, t))))
             .collect(),
+        pier: images.add(docks::pier()),
+        dock_plot: images.add(docks::dock_plot()),
+        plot: images.add(docks::plot()),
         selection_bracket: images.add(fishing::selection_bracket()),
         pond_frames: shrimp::pond_frames().map(|frame| images.add(frame)),
         raider: images.add(raider::raider()),
@@ -111,6 +122,7 @@ pub fn load_ui_assets(
 
     commands.insert_resource(UiAssets {
         display: asset_server.load("fonts/Silkscreen-Regular.ttf"),
+        lcd: asset_server.load("fonts/VT323-Regular.ttf"),
         body: asset_server.load("fonts/JetBrainsMono-Regular.ttf"),
         body_bold: asset_server.load("fonts/JetBrainsMono-Bold.ttf"),
         uncles,
