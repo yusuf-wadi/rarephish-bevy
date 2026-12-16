@@ -168,7 +168,7 @@ pub fn update_basket_display(
                         },
                         background_color: RAISED.into(),
                         border_color: BORDER.into(),
-                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        border_radius: BorderRadius::ZERO,
                         ..default()
                     },
                     FishFeedEntry,
@@ -178,7 +178,7 @@ pub fn update_basket_display(
                     card.spawn(NodeBundle {
                         style: Style { width: Val::Px(6.0), ..default() },
                         background_color: rarity.into(),
-                        border_radius: BorderRadius::left(Val::Px(9.0)),
+                        border_radius: BorderRadius::ZERO,
                         ..default()
                     });
                     // Layered fish sprite at 2x on a deep-water swatch
@@ -192,7 +192,7 @@ pub fn update_basket_display(
                             ..default()
                         },
                         background_color: BG.into(),
-                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        border_radius: BorderRadius::ZERO,
                         ..default()
                     })
                     .with_children(|well| {
@@ -239,7 +239,7 @@ pub fn update_basket_display(
                             row.spawn(NodeBundle {
                                 style: Style { height: Val::Px(5.0), flex_grow: 1.0, ..default() },
                                 background_color: BG.into(),
-                                border_radius: BorderRadius::all(Val::Px(3.0)),
+                                border_radius: BorderRadius::ZERO,
                                 ..default()
                             })
                             .with_children(|bar| {
@@ -247,7 +247,7 @@ pub fn update_basket_display(
                                     NodeBundle {
                                         style: Style { width: Val::Percent(risk_fraction(fish) * 100.0), ..default() },
                                         background_color: ALERT.into(),
-                                        border_radius: BorderRadius::all(Val::Px(3.0)),
+                                        border_radius: BorderRadius::ZERO,
                                         ..default()
                                     },
                                     RiskBarFill(index),
@@ -262,7 +262,7 @@ pub fn update_basket_display(
                                     },
                                     background_color: BG.into(),
                                     border_color: BORDER.into(),
-                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    border_radius: BorderRadius::ZERO,
                                     ..default()
                                 },
                                 RemoveFishButton { fish_index: index },
@@ -274,22 +274,6 @@ pub fn update_basket_display(
                     });
                 });
         });
-    }
-}
-
-/// Click a card to choose which uncle to hire.
-pub fn handle_uncle_selection(
-    uncle_q: Query<(&Interaction, &UncleSelectButton), Changed<Interaction>>,
-    pond_q: Query<&Interaction, (Changed<Interaction>, With<ShrimpPondButton>)>,
-    mut selected: ResMut<SelectedBuild>,
-) {
-    for (interaction, button) in uncle_q.iter() {
-        if *interaction == Interaction::Pressed {
-            selected.0 = BuildSelection::Uncle(button.uncle_type);
-        }
-    }
-    if pond_q.iter().any(|i| *i == Interaction::Pressed) {
-        selected.0 = BuildSelection::ShrimpPond;
     }
 }
 
@@ -352,28 +336,6 @@ pub fn cash_out_button_visual(
         let (f, b) = button_colors(any_ready, *interaction, SHALLOW[0], SHALLOW[2]);
         *bg = f.into();
         *border = b.into();
-    }
-}
-
-/// Hire cards: saffron border on the selected uncle, lighter on hover.
-pub fn uncle_button_visual(
-    selected: Res<SelectedBuild>,
-    mut uncle_cards: Query<(&Interaction, &UncleSelectButton, &mut BackgroundColor, &mut BorderColor)>,
-    mut pond_card: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), (With<ShrimpPondButton>, Without<UncleSelectButton>)>,
-) {
-    let paint = |interaction: &Interaction, is_selected: bool, bg: &mut BackgroundColor, border: &mut BorderColor| {
-        *border = if is_selected { GOLD } else { BORDER }.into();
-        *bg = match (interaction, is_selected) {
-            (Interaction::Hovered | Interaction::Pressed, _) | (_, true) => RAISED,
-            _ => PANEL,
-        }
-        .into();
-    };
-    for (interaction, card, mut bg, mut border) in uncle_cards.iter_mut() {
-        paint(interaction, selected.0 == BuildSelection::Uncle(card.uncle_type), &mut bg, &mut border);
-    }
-    for (interaction, mut bg, mut border) in pond_card.iter_mut() {
-        paint(interaction, selected.0 == BuildSelection::ShrimpPond, &mut bg, &mut border);
     }
 }
 

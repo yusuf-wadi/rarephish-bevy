@@ -16,14 +16,6 @@ const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
 pub(crate) const UNCLE_DRAW_LIFT: f32 = 5.0 * PIXEL_SCALE;
 const BADGE_SIZE: Vec2 = Vec2::new(46.0, 20.0);
 
-/// Picks the water tile an uncle on (x, y) casts into, using FACING_ORDER.
-pub fn choose_facing(x: usize, y: usize, is_water: impl Fn(i32, i32) -> bool) -> IVec2 {
-    fishing::FACING_ORDER
-        .into_iter()
-        .find(|d| is_water(x as i32 + d.x, y as i32 + d.y))
-        .unwrap_or(IVec2::X)
-}
-
 /// Spawns an uncle on a tile: sprite, rod/line overlay and basket badge.
 /// `basket` restores fish from a save; new hires pass an empty Vec.
 #[allow(clippy::too_many_arguments)]
@@ -543,17 +535,5 @@ pub fn update_selection_bracket(
             *visibility = Visibility::Visible;
         }
         Err(_) => *visibility = Visibility::Hidden,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prefers_sideways_water_then_diagonal_then_vertical() {
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (4, 5) || (x, y) == (5, 6)), IVec2::NEG_X);
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (6, 4)), IVec2::new(1, -1));
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (5, 6)), IVec2::Y);
     }
 }

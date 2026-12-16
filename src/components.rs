@@ -132,7 +132,7 @@ impl Uncle {
 /// alternating sides so each casts into open water.
 pub fn crew_offset(slot: u8) -> Vec2 {
     let side = if slot % 2 == 0 { -1.0 } else { 1.0 };
-    Vec2::new(side * 9.0, crate::constants::TILE_SIZE * (0.95 + slot as f32 * 0.5))
+    Vec2::new(side * 12.0, crate::constants::TILE_SIZE * (0.95 + slot as f32 * 0.5))
 }
 
 /// Which way a crew member casts: even slots off the west side, odd off the east.
@@ -624,11 +624,6 @@ pub struct CashOutAllButton;
 #[derive(Component)]
 pub struct NewWorldButton;
 
-#[derive(Component)]
-pub struct UncleSelectButton {
-    pub uncle_type: UncleType,
-}
-
 /// A shrimp pond on a steppe tile. Every harvest tick it adds
 /// `euro_shrimp_units * SHRIMP_TONS_PER_UNIT` tons to the Shrimp Market.
 #[derive(Component)]
@@ -638,10 +633,6 @@ pub struct ShrimpPond {
     pub euro_shrimp_units: u32,
     pub harvest_timer: Timer,
 }
-
-/// Hire-panel card that selects the Shrimp Pond (key 5).
-#[derive(Component)]
-pub struct ShrimpPondButton;
 
 // Shrimp market panel
 #[derive(Component)]
@@ -663,9 +654,6 @@ pub struct ChumButton;
 pub struct ChumStatusText;
 #[derive(Component)]
 pub struct ChumBarFill;
-
-#[derive(Component)]
-pub struct FishFeedContainer;
 
 #[derive(Component)]
 pub struct FishFeedEntry;
@@ -800,8 +788,6 @@ pub enum TileAction {
     Boots(Entity),
     /// Fit this uncle with a CRT-Stasis Basket.
     CrtBasket(Entity),
-    /// Step this uncle's Auto-Dispatch threshold.
-    CycleAuto(Entity),
     /// Build a Skebob drone pad here.
     BuildDronePad,
     /// Hire Selim Kerimov: his HQ goes here.

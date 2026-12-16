@@ -127,7 +127,7 @@ pub fn spawn_hover_tooltip(mut commands: Commands, ui: Res<UiAssets>) {
                 },
                 background_color: palette::BG.with_alpha(0.94).into(),
                 border_color: palette::BORDER.into(),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border_radius: BorderRadius::ZERO,
                 visibility: Visibility::Hidden,
                 z_index: ZIndex::Global(40),
                 ..default()
@@ -162,6 +162,7 @@ pub fn update_hover_tooltip(
     mut tip_q: Query<(&mut Style, &mut Visibility), With<HoverTooltip>>,
     mut text_q: Query<&mut Text, With<HoverTooltipText>>,
     turbines_q: Query<&super::zara::ZaraTurbine>,
+    docks: Res<super::docks::Docks>,
 ) {
     let Ok((mut style, mut vis)) = tip_q.get_single_mut() else { return };
     let hidden = pointer.over_ui || drag.uncle.is_some() || menu.tile.is_some();
@@ -243,10 +244,19 @@ pub fn update_hover_tooltip(
     } else if !lease.contains(x, y) {
         lines.push(Line("LOCKED LAND".into(), palette::TEXT_MUTED, true));
         let detail = match lease.next_cost() {
-            Some(cost) => format!("Lease ring {} for {cost}g (L or right-click).", lease.level + 1),
+            Some(cost) => format!("Lease this stretch for {cost}g (L or right-click)."),
             None => "".into(),
         };
         lines.push(Line(detail, palette::TEXT_MAIN, false));
+    } else if let Some(i) = super::docks::dock_at_tile(&grid.0, x, y) {
+        if docks.is_built(i) {
+            let crew = uncles_q.iter().filter(|(_, u)| super::docks::dock_of(u) == Some(i)).count();
+            lines.push(Line(format!("DOCK {} · CREW {crew}/{CREW_MAX}", i + 1), palette::GOLD, true));
+            lines.push(Line("Click to see the crew · right-click to hire or set orders".into(), palette::TEXT_MAIN, false));
+        } else {
+            lines.push(Line(format!("EMPTY DOCK SLOT {}", i + 1), palette::TEXT_MUTED, true));
+            lines.push(Line(format!("Build a dock here for {}g (right-click)", docks.next_cost()), palette::TEXT_MAIN, false));
+        }
     } else if market_q.iter().any(|m| m.covers(x, y)) {
         lines.push(Line("RARE FISH MARKET".into(), palette::GOLD, true));
         lines.push(Line("Drag an uncle here to sell their basket.".into(), palette::TEXT_MAIN, false));
@@ -256,9 +266,10 @@ pub fn update_hover_tooltip(
         lines.push(Line(format!("{} euro shrimp unit(s) · {:.1} t/s", pond.euro_shrimp_units, tps), palette::TEXT_MAIN, false));
     } else {
         let (title, detail) = match grid.at(x as i32, y as i32) {
-            Some(TileType::Water) => ("CASPIAN WATER", "Uncles cast here from the coast."),
-            Some(TileType::CoastalLand) => ("COAST", "Hire up to 3 uncles here. Right-click to pick."),
-            Some(TileType::InlandLand) => ("STEPPE", "Dig a shrimp pond here. Right-click for options."),
+            Some(TileType::Water) => ("CASPIAN SEA", "Crews cast here from the docks."),
+            Some(TileType::CoastalLand) => ("BEACH", "Crews work from the docks."),
+            Some(TileType::InlandLand) if super::docks::is_village_plot(x, y) => ("VILLAGE PLOT", "Build here. Right-click for options."),
+            Some(TileType::InlandLand) => ("STEPPE", "Buildings go on the marked plots."),
             None => ("", ""),
         };
         lines.push(Line(title.into(), palette::TEXT_MUTED, true));

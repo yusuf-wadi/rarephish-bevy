@@ -154,10 +154,10 @@ pub const BULGARIAN_COST: u32 = 500;
 
 // World generation: the coastline
 /// Average first water row; the shore wanders SHORE_WOBBLE rows either side.
-pub const SHORE_ROW: f32 = 11.5;
+pub const SHORE_ROW: f32 = 9.5;
 pub const SHORE_WOBBLE: f32 = 1.6;
-pub const SHORE_MIN: usize = 9;
-pub const SHORE_MAX: usize = 14;
+pub const SHORE_MIN: usize = 8;
+pub const SHORE_MAX: usize = 12;
 /// Columns between shoreline noise points: bigger means broader bays.
 pub const SHORE_CELL: usize = 7;
 /// Per-column wobble, for a ragged beach.

@@ -240,10 +240,6 @@ impl Research {
     }
 }
 
-/// Fired when a chip is bought, so the world can show it.
-#[derive(Event, Clone, Copy, Debug)]
-pub struct TechResearchedEvent(pub Tech);
-
 /// Swaps every uncle's rod when the gear lane changes.
 pub fn sync_rods(
     research: Res<Research>,
@@ -265,6 +261,7 @@ pub fn sync_rods(
 }
 
 /// Gold to research every buyable chip on the board.
+#[cfg(test)]
 pub fn board_cost() -> u32 {
     TECHS.iter().filter(|d| d.avail == Avail::Buy).map(|d| d.cost).sum()
 }

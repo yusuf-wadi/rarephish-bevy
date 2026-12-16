@@ -7,3 +7,5 @@ pub mod save;
 pub mod tile_menu;
 pub mod camera;
 pub mod catch_feed;
+pub mod hud;
+pub mod upgrades;

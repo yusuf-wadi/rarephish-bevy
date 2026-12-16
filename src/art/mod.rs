@@ -14,6 +14,7 @@ pub mod palette;
 pub mod pixel;
 pub mod raider;
 pub mod shrimp;
+pub mod tech_icons;
 pub mod terrain;
 pub mod uncles;
 pub mod zara;
@@ -45,6 +46,10 @@ pub struct UiAssets {
     /// Azerbaijan Technology emblem.
     pub emblem: Handle<Image>,
     pub lore_icons: HashMap<ActiveLoreEvent, Handle<Image>>,
+    /// One icon per R&D chip (Agartha chips have none).
+    pub tech: HashMap<crate::systems::gameplay::Tech, Handle<Image>>,
+    pub pier_icon: Handle<Image>,
+    pub lease_icon: Handle<Image>,
 }
 
 /// Board art shared by every uncle.
@@ -95,6 +100,37 @@ pub fn load_ui_assets(
         .map(|u| (u, images.add(uncles::image(u))))
         .collect();
 
+    let tech = {
+        use crate::systems::gameplay::Tech::*;
+        let mut add = |img: Image| images.add(img);
+        let mut m = HashMap::new();
+        m.insert(CaneRod, add(tech_icons::rod(0)));
+        m.insert(FiberglassRod, add(tech_icons::rod(1)));
+        m.insert(FiberOpticRod, add(tech_icons::rod(2)));
+        m.insert(BaitTin, add(tech_icons::bait_tin()));
+        m.insert(CrtBasket, add(tech_icons::crt_basket()));
+        m.insert(RowingSkiff, add(tech_icons::boat(0)));
+        m.insert(Outboard, add(tech_icons::boat(1)));
+        m.insert(Trawler, add(tech_icons::boat(2)));
+        m.insert(SonarBoat, add(tech_icons::boat(3)));
+        m.insert(Boots, add(tech_icons::boots()));
+        m.insert(Foreman, add(tech_icons::foreman()));
+        m.insert(ShrimpWorks, add(tech_icons::shrimp_works()));
+        m.insert(FootUncle, add(uncles::image(UncleType::Mongolian)));
+        m.insert(Horse, add(courier::horse()));
+        m.insert(Drone, add(courier::drone()));
+        m.insert(Interceptor, add(courier::drone_pad()));
+        m.insert(Stall, add(market::hall()));
+        m.insert(Roads, add(courier::road()));
+        m.insert(Kerimov, add(azertech::kerimov()));
+        m.insert(Khyrsos, add(azertech::launcher()));
+        m.insert(Pond, add(shrimp::pond_frames()[0].clone()));
+        m.insert(Chum, add(shrimp::chum_icon()));
+        m
+    };
+    let pier_icon = images.add(tech_icons::pier());
+    let lease_icon = images.add(tech_icons::lease());
+
     commands.insert_resource(WorldArt {
         rods: fishing::FACING_ORDER
             .into_iter()
@@ -140,5 +176,8 @@ pub fn load_ui_assets(
             .chain(ActiveLoreEvent::ALL)
             .map(|e| (e, images.add(lore::icon(e))))
             .collect(),
+        tech,
+        pier_icon,
+        lease_icon,
     });
 }

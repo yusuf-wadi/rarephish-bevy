@@ -102,8 +102,6 @@ struct MenuCtx<'a> {
     interceptor_here: bool,
     /// Kerimov's HQ or a rail-launcher stands here.
     site_here: Option<Site>,
-    /// The Azerbaijan Tech stage is open.
-    azertech: bool,
     kerimov_hired: bool,
     docks: &'a crate::systems::gameplay::Docks,
     research: &'a crate::systems::gameplay::Research,
@@ -358,7 +356,7 @@ pub fn rebuild_tile_menu(
     grid: Res<TileGrid>,
     game_state: Res<GameState>,
     lease: Res<LandLease>,
-    (roads, stables_q, progress, icpt_q): (
+    (roads, stables_q, _progress, icpt_q): (
         Res<crate::resources::Roads>,
         Query<&Stable>,
         Res<crate::resources::Progress>,
@@ -399,7 +397,6 @@ pub fn rebuild_tile_menu(
             .iter()
             .find(|s| s.x == x && s.y == y && s.site.late_game())
             .map(|s| s.site),
-        azertech: progress.azertech(),
         kerimov_hired: stables_q.iter().any(|s| s.site == Site::KerimovHq),
         docks: &docks,
         research: &research,
@@ -432,7 +429,7 @@ pub fn rebuild_tile_menu(
                 },
                 background_color: palette::PANEL.into(),
                 border_color: palette::GOLD.into(),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
+                border_radius: BorderRadius::ZERO,
                 z_index: ZIndex::Global(50),
                 ..default()
             },
@@ -457,7 +454,7 @@ pub fn rebuild_tile_menu(
                         ..default()
                     },
                     background_color: palette::BG.into(),
-                    border_radius: BorderRadius::all(Val::Px(6.0)),
+                    border_radius: BorderRadius::ZERO,
                     ..default()
                 });
                 if let Some(action) = action {
@@ -680,11 +677,6 @@ pub fn apply_tile_actions(
                     }
                 }
             }
-            TileAction::CycleAuto(e) => {
-                if let Ok((_, mut uncle)) = uncles_q.get_mut(e) {
-                    uncle.auto = uncle.auto.next();
-                }
-            }
             TileAction::PaveRoad => {
                 if !research.has(crate::systems::gameplay::Tech::Roads) {
                     continue;
@@ -762,7 +754,6 @@ mod tests {
             pad_here: false,
             interceptor_here: false,
             site_here: None,
-            azertech: false,
             kerimov_hired: false,
             docks: Box::leak(Box::default()),
             research: Box::leak(Box::default()),
