@@ -14,7 +14,12 @@ pub fn uncle_fishing_system(
     catalog: Res<PartCatalog>,
     market: Res<ShrimpMarket>,
     director: Res<LoreEventDirector>,
-    (wind, aura, progress): (Res<WindField>, Res<crate::resources::KerimovAura>, Res<crate::resources::Progress>),
+    (wind, aura, progress, research): (
+        Res<WindField>,
+        Res<crate::resources::KerimovAura>,
+        Res<crate::resources::Progress>,
+        Res<super::research::Research>,
+    ),
     time: Res<Time>,
     mut caught_events: EventWriter<FishCaughtEvent>,
 ) {
@@ -25,11 +30,11 @@ pub fn uncle_fishing_system(
             continue;
         }
 
-        let speed = director.catch_speed_mult() * uncle.mood.speed_mult() * wind.slow(uncle.pos) * aura.speed(uncle.pos);
+        let speed = director.catch_speed_mult() * uncle.mood.speed_mult() * wind.slow(uncle.pos) * aura.speed(uncle.pos) * research.catch_speed();
         uncle.fishing_timer.tick(time.delta().mul_f32(speed));
 
         if uncle.fishing_timer.just_finished() {
-            let luck = uncle.uncle_type.part_luck() + market.chum_luck() + progress.relics as f32 * RELIC_LUCK;
+            let luck = uncle.uncle_type.part_luck() + market.chum_luck() + progress.relics as f32 * RELIC_LUCK + research.luck();
             let fish = roll_modular_fish(&mut world_seed.rng, &catalog, luck, uncle.uncle_type);
             caught_events.send(FishCaughtEvent { uncle: entity, fish: fish.clone() });
             uncle.basket.add_fish(fish);

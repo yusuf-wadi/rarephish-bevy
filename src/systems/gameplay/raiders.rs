@@ -311,7 +311,7 @@ mod tests {
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(1);
         use crate::systems::tilemap::{board_center, board_size};
-        let lease = crate::resources::LandLease { level: 2 };
+        let lease = crate::resources::LandLease { level: LEASE_RINGS.len() - 1 };
         let half = board_size() / 2.0;
         for _ in 0..100 {
             let p = (edge_point(&mut rng, &lease) - board_center()).abs();

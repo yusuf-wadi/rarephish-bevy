@@ -1,10 +1,12 @@
-// Tilemap dimensions: the whole seeded canvas. Only the leased rings are playable.
-pub const TILE_WIDTH: usize = 48;
-pub const TILE_HEIGHT: usize = 32;
-/// Playable area for each lease level, centered: starter basin, then two rings.
-pub const LEASE_RINGS: [(usize, usize); 3] = [(24, 16), (36, 24), (48, 32)];
-/// Gold to lease ring 1 and ring 2.
-pub const LEASE_COSTS: [u32; 3] = [0, 600, 3000];
+// Tilemap dimensions: one long stretch of Caspian coast, sea at the top and the
+// village at the bottom. Only the leased span is playable.
+pub const TILE_WIDTH: usize = 64;
+pub const TILE_HEIGHT: usize = 20;
+/// Playable span for each lease level, centered: the starter stretch of coast,
+/// then wider spans east and west. Always the full height.
+pub const LEASE_RINGS: [(usize, usize); 4] = [(24, 20), (40, 20), (52, 20), (64, 20)];
+/// Gold to lease each wider span.
+pub const LEASE_COSTS: [u32; 4] = [0, 600, 3000, 12000];
 /// Board art is 16 px per tile, drawn at 3x.
 pub const PIXEL_SCALE: f32 = 3.0;
 pub const TILE_SIZE: f32 = 16.0 * PIXEL_SCALE;
@@ -126,8 +128,8 @@ pub const HAUL_TAG_MIN: usize = 3;
 /// Emergency Sprint: walk speed and the burnout after selling.
 pub const SPRINT_SPEED_MULT: f32 = 2.0;
 pub const BURNOUT_SECONDS: f32 = 15.0;
-/// Uncles per coast tile.
-pub const CREW_MAX: usize = 3;
+/// Uncles per dock crew.
+pub const CREW_MAX: usize = 4;
 /// Moving the market hall to another 2x2 of steppe.
 pub const MARKET_MOVE_COST: u32 = 300;
 
@@ -150,14 +152,31 @@ pub const SOMALI_COST: u32 = 150;
 pub const JAPANESE_COST: u32 = 300;
 pub const BULGARIAN_COST: u32 = 500;
 
-// World generation
-/// Share of each lease ring that is water (before the central lake).
-pub const WATER_THRESHOLD: f32 = 0.30;
-/// Tiles between value-noise lattice points: bigger means broader lakes.
-pub const NOISE_CELL: usize = 5;
-/// Per-tile wobble on the noise, for ragged shores.
-pub const NOISE_JITTER: f32 = 0.12;
-pub const CENTER_WATER_RADIUS: f32 = 3.0;
+// World generation: the coastline
+/// Average first water row; the shore wanders SHORE_WOBBLE rows either side.
+pub const SHORE_ROW: f32 = 9.5;
+pub const SHORE_WOBBLE: f32 = 1.6;
+pub const SHORE_MIN: usize = 8;
+pub const SHORE_MAX: usize = 12;
+/// Columns between shoreline noise points: bigger means broader bays.
+pub const SHORE_CELL: usize = 7;
+/// Per-column wobble, for a ragged beach.
+pub const SHORE_JITTER: f32 = 0.7;
+
+// === Docks (R1) ===
+/// Fixed dock slots along the shore (tile columns), west to east.
+pub const DOCK_XS: [usize; 10] = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59];
+/// Docks a new run starts with (indices into DOCK_XS): the middle stretch.
+pub const START_DOCKS: [usize; 2] = [4, 5];
+/// Price of the next dock, by how many are already built.
+pub const DOCK_COSTS: [u32; 10] = [0, 0, 250, 600, 1200, 2000, 3200, 5000, 8000, 12000];
+/// Piers run this many tiles out into the water.
+pub const PIER_TILES: usize = 3;
+/// Village building plots: these rows, every VILLAGE_PLOT_STEP columns.
+pub const VILLAGE_PLOT_ROWS: [usize; 2] = [1, 4];
+pub const VILLAGE_PLOT_STEP: usize = 3;
+/// Lower-left tile of the market hall, in the middle of the village.
+pub const MARKET_AT: (usize, usize) = (31, 2);
 
 // === Camera ===
 /// Zoom steps (orthographic scale). Each keeps art pixels whole: 1.5 shows the

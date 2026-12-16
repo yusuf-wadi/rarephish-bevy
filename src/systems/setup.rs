@@ -21,8 +21,7 @@ fn panel(style: Style) -> NodeBundle {
     NodeBundle {
         style: Style { border: UiRect::all(Val::Px(2.0)), ..style },
         background_color: PANEL.into(),
-        border_color: BORDER.into(),
-        border_radius: BorderRadius::all(Val::Px(14.0)),
+        border_color: crate::systems::hud::C_DEEP.into(),
         ..default()
     }
 }
@@ -63,7 +62,7 @@ fn stat_chip<M: Component>(
             },
             background_color: BG.into(),
             border_color: BORDER.into(),
-            border_radius: BorderRadius::all(Val::Px(10.0)),
+            border_radius: BorderRadius::ZERO,
             ..default()
         })
         .with_children(|chip| {
@@ -74,7 +73,7 @@ fn stat_chip<M: Component>(
             })
             .with_children(|col| {
                 col.spawn(label);
-                col.spawn((text(value, &ui.display, 16.0, value_color), marker));
+                col.spawn((text(value, &ui.lcd, 24.0, value_color), marker));
             });
         });
 }
@@ -87,6 +86,7 @@ fn small_label(value: &str, ui: &UiAssets) -> TextBundle {
 
 pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
     let ui = ui.into_inner();
+    crate::systems::hud::spawn_tabs(&mut commands, ui);
     spawn_lore_banner(&mut commands, ui);
     // Raid warning over the board, hidden until raiders show up.
     commands
@@ -94,7 +94,7 @@ pub fn setup_ui(mut commands: Commands, ui: Res<UiAssets>) {
             style: Style {
                 position_type: PositionType::Absolute,
                 left: Val::Px(266.0),
-                top: Val::Px(112.0),
+                top: Val::Px(152.0),
                 width: Val::Px(792.0),
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -159,7 +159,7 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                 },
                 background_color: PANEL.into(),
                 border_color: BORDER.into(),
-                border_radius: BorderRadius::all(Val::Px(14.0)),
+                border_radius: BorderRadius::ZERO,
                 ..default()
             },
             LoreBanner,
@@ -175,7 +175,7 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                     ..default()
                 },
                 background_color: BG.into(),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
+                border_radius: BorderRadius::ZERO,
                 ..default()
             })
             .with_children(|well| {
@@ -191,7 +191,7 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                 col.spawn(NodeBundle {
                     style: Style { height: Val::Px(4.0), ..default() },
                     background_color: BG.into(),
-                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                    border_radius: BorderRadius::ZERO,
                     ..default()
                 })
                 .with_children(|track| {
@@ -199,7 +199,7 @@ fn spawn_lore_banner(commands: &mut Commands, ui: &UiAssets) {
                         NodeBundle {
                             style: Style { width: Val::Percent(0.0), ..default() },
                             background_color: BORDER.into(),
-                            border_radius: BorderRadius::all(Val::Px(2.0)),
+                            border_radius: BorderRadius::ZERO,
                             ..default()
                         },
                         LoreBarFill,
@@ -233,6 +233,8 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
         ..default()
     }), BlocksPointer))
     .with_children(|bar| {
+        crate::systems::hud::bevel(bar, 3.0, true);
+        crate::systems::hud::screws(bar);
         // Azerbaijan Technology brand block: emblem badge, wordmark, the
         // corporate tricolour rule, then the farm's stage line.
         bar.spawn(NodeBundle {
@@ -246,7 +248,7 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
             },
             background_color: BG.into(),
             border_color: palette::color(palette::SAFFRON).with_alpha(0.6).into(),
-            border_radius: BorderRadius::all(Val::Px(10.0)),
+            border_radius: BorderRadius::ZERO,
             ..default()
         })
         .with_children(|badge| {
@@ -301,7 +303,7 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
             },
             background_color: BG.into(),
             border_color: BORDER.into(),
-            border_radius: BorderRadius::all(Val::Px(10.0)),
+            border_radius: BorderRadius::ZERO,
             ..default()
         })
         .with_children(|chip| {
@@ -337,20 +339,20 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         ..default()
     }), BlocksPointer))
     .with_children(|side| {
-        side.spawn(text("AZTECH WORKFORCE", &ui.display, 16.0, TEXT_MUTED));
-
-        for uncle in UncleType::ALL {
-            spawn_uncle_card(side, ui, uncle);
-        }
-
-        spawn_pond_card(side, ui);
+        crate::systems::hud::bevel(side, 3.0, true);
+        crate::systems::hud::screws(side);
+        crate::systems::hud::spawn_build_bar(side, ui);
 
         side.spawn(spacer());
 
-        spawn_shrimp_market(side, ui);
+        side.spawn((
+            NodeBundle { style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(7.0), ..default() }, ..default() },
+            ShrimpIndexPanel,
+        ))
+        .with_children(|col| spawn_shrimp_market(col, ui));
 
         side.spawn(text(
-            "Hover to inspect · right-click for options.\nDrag uncles to market · right-click sprints.\nWheel zoom · arrows pan · L lease land.\nKeys 6-0 build · G ghosts · P ascend.",
+            "Click a dock: its crew. Right-click: options.\nDrag uncles to market. U opens R&D.\nWheel zoom · arrows pan · Esc disarms.",
             &ui.body,
             10.0,
             TEXT_MUTED,
@@ -359,83 +361,21 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
     });
 }
 
-/// The little "1" / "5" key chip on a hire card.
-fn key_chip(parent: &mut ChildBuilder, ui: &UiAssets, label: &str) {
-    parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Px(22.0),
-                height: Val::Px(18.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                margin: UiRect::top(Val::Px(2.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            background_color: BG.into(),
-            border_color: BORDER.into(),
-            border_radius: BorderRadius::all(Val::Px(4.0)),
-            ..default()
-        })
-        .with_children(|key| {
-            key.spawn(text(label, &ui.body_bold, 11.0, TEXT_MAIN));
-        });
-}
+/// Wraps the Shrimp Index block; shown once ponds are researched.
+#[derive(Component)]
+pub struct ShrimpIndexPanel;
 
-fn spawn_pond_card(parent: &mut ChildBuilder, ui: &UiAssets) {
-    parent
-        .spawn((
-            ButtonBundle {
-                style: Style {
-                    padding: UiRect::all(Val::Px(8.0)),
-                    column_gap: Val::Px(10.0),
-                    align_items: AlignItems::Center,
-                    border: UiRect::all(Val::Px(2.0)),
-                    ..default()
-                },
-                background_color: PANEL.into(),
-                border_color: BORDER.into(),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
-                ..default()
-            },
-            ShrimpPondButton,
-        ))
-        .with_children(|card| {
-            // Pond on a steppe swatch
-            card.spawn(NodeBundle {
-                style: Style {
-                    width: Val::Px(54.0),
-                    height: Val::Px(54.0),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                background_color: palette::color(STEPPE[2]).into(),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
-                ..default()
-            })
-            .with_children(|frame| {
-                frame.spawn(icon(&ui.pond, 42.0, 42.0));
-            });
-
-            card.spawn(NodeBundle {
-                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() },
-                ..default()
-            })
-            .with_children(|col| {
-                col.spawn(text("Shrimp Pond", &ui.body_bold, 15.0, TEXT_MAIN));
-                col.spawn(text("Euro Shrimp · steppe", &ui.body, 11.0, CORAL));
-                let tons_per_sec = SHRIMP_POND_UNITS as f32 * SHRIMP_TONS_PER_UNIT / SHRIMP_HARVEST_SECONDS;
-                col.spawn(NodeBundle {
-                    style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn(text(format!("{}g · {:.1}t/s", SHRIMP_POND_COST, tons_per_sec), &ui.body, 11.0, GOLD));
-                    key_chip(row, ui, "5");
-                });
-            });
-        });
+pub fn shrimp_panel_visibility(
+    research: Res<crate::systems::gameplay::Research>,
+    mut q: Query<&mut Style, With<ShrimpIndexPanel>>,
+) {
+    if !research.is_changed() {
+        return;
+    }
+    let show = research.has(crate::systems::gameplay::Tech::Pond);
+    for mut s in q.iter_mut() {
+        s.display = if show { Display::Flex } else { Display::None };
+    }
 }
 
 /// Shrimp Index V3: biomass, price with a sparkline, and the V / C actions.
@@ -466,7 +406,7 @@ fn spawn_shrimp_market(side: &mut ChildBuilder, ui: &UiAssets) {
             ..default()
         },
         background_color: BG.into(),
-        border_radius: BorderRadius::all(Val::Px(8.0)),
+        border_radius: BorderRadius::ZERO,
         ..default()
     })
     .with_children(|chart| {
@@ -475,7 +415,7 @@ fn spawn_shrimp_market(side: &mut ChildBuilder, ui: &UiAssets) {
                 NodeBundle {
                     style: Style { width: Val::Px(6.0), height: Val::Percent(40.0), ..default() },
                     background_color: BORDER.into(),
-                    border_radius: BorderRadius::top(Val::Px(2.0)),
+                    border_radius: BorderRadius::ZERO,
                     ..default()
                 },
                 PriceSparkBar(i),
@@ -498,7 +438,7 @@ fn spawn_shrimp_market(side: &mut ChildBuilder, ui: &UiAssets) {
     side.spawn(NodeBundle {
         style: Style { height: Val::Px(4.0), ..default() },
         background_color: BG.into(),
-        border_radius: BorderRadius::all(Val::Px(2.0)),
+        border_radius: BorderRadius::ZERO,
         ..default()
     })
     .with_children(|bar| {
@@ -506,7 +446,7 @@ fn spawn_shrimp_market(side: &mut ChildBuilder, ui: &UiAssets) {
             NodeBundle {
                 style: Style { width: Val::Percent(0.0), ..default() },
                 background_color: CORAL.into(),
-                border_radius: BorderRadius::all(Val::Px(2.0)),
+                border_radius: BorderRadius::ZERO,
                 ..default()
             },
             ChumBarFill,
@@ -536,7 +476,7 @@ fn market_button<M: Component>(
                 },
                 background_color: PANEL.into(),
                 border_color: BORDER.into(),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
+                border_radius: BorderRadius::ZERO,
                 ..default()
             },
             marker,
@@ -557,76 +497,6 @@ fn market_button<M: Component>(
         });
 }
 
-fn spawn_uncle_card(parent: &mut ChildBuilder, ui: &UiAssets, uncle: UncleType) {
-    parent
-        .spawn((
-            ButtonBundle {
-                style: Style {
-                    padding: UiRect::all(Val::Px(8.0)),
-                    column_gap: Val::Px(10.0),
-                    align_items: AlignItems::Center,
-                    border: UiRect::all(Val::Px(2.0)),
-                    ..default()
-                },
-                background_color: PANEL.into(),
-                border_color: BORDER.into(),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
-                ..default()
-            },
-            UncleSelectButton { uncle_type: uncle },
-        ))
-        .with_children(|card| {
-            // Portrait on a grass swatch
-            card.spawn(NodeBundle {
-                style: Style {
-                    width: Val::Px(54.0),
-                    height: Val::Px(62.0),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                background_color: palette::color(GRASS[1]).into(),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
-                ..default()
-            })
-            .with_children(|frame| {
-                frame.spawn(icon(&ui.uncle(uncle), 50.0, 60.0));
-            });
-
-            card.spawn(NodeBundle {
-                style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() },
-                ..default()
-            })
-            .with_children(|col| {
-                col.spawn(text(short_name(uncle), &ui.body_bold, 15.0, TEXT_MAIN));
-                col.spawn(text(uncle.ability(), &ui.body, 11.0, GOOD));
-                // Price line with the hotkey chip beside it.
-                col.spawn(NodeBundle {
-                    style: Style { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() },
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn(text(
-                        format!(
-                            "{}g · {:.1}s · {}",
-                            uncle.cost(),
-                            uncle.speed_ms() as f32 / 1000.0,
-                            uncle.basket_capacity()
-                        ),
-                        &ui.body,
-                        11.0,
-                        GOLD,
-                    ));
-                    key_chip(row, ui, uncle.hotkey_label());
-                });
-            });
-        });
-}
-
-fn short_name(uncle: UncleType) -> &'static str {
-    uncle.name().trim_end_matches(" Uncle")
-}
-
 fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
     main.spawn((panel(Style {
         width: Val::Px(RIGHT_W),
@@ -636,7 +506,10 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         ..default()
     }), BlocksPointer))
     .with_children(|side| {
-        side.spawn((text("BASKET", &ui.display, 16.0, TEXT_MUTED), BasketTitleText));
+        crate::systems::hud::bevel(side, 3.0, true);
+        crate::systems::hud::screws(side);
+        crate::systems::hud::spawn_dock_panel(side, ui);
+        side.spawn((text("BASKET", &ui.display, 14.0, TEXT_MUTED), BasketTitleText));
 
         // Fish cards are rebuilt here by `update_basket_display`.
         side.spawn((
@@ -644,7 +517,7 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
                 style: Style {
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(6.0),
-                    height: Val::Px(400.0),
+                    height: Val::Px(250.0),
                     overflow: Overflow::clip_y(),
                     ..default()
                 },
@@ -696,7 +569,7 @@ fn spawn_button<M: Component>(parent: &mut ChildBuilder, ui: &UiAssets, label: &
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
-                border_radius: BorderRadius::all(Val::Px(12.0)),
+                border_radius: BorderRadius::ZERO,
                 ..default()
             },
             marker,

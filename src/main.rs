@@ -73,6 +73,12 @@ fn main() {
         .init_resource::<Progress>()
         .init_resource::<KerimovAura>()
         .init_resource::<Streaks>()
+        .init_resource::<gameplay::Docks>()
+        .init_resource::<gameplay::SelectedDock>()
+        .init_resource::<gameplay::Research>()
+        .init_resource::<systems::hud::ActiveTab>()
+        .init_resource::<systems::hud::BuildCategory>()
+        .init_resource::<systems::upgrades::UpgradeFocus>()
         .configure_sets(
             Update,
             (
@@ -84,7 +90,7 @@ fn main() {
                 .chain(),
         )
         // Startup systems
-        .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui).chain()))
+        .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui, systems::upgrades::spawn_upgrades).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Startup, catch_feed::setup_catch_feed)
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
@@ -105,8 +111,12 @@ fn main() {
             catch_feed::fishdex_hotkey,
             tilemap::regenerate_world_if_empty,
             gameplay::sync_market_stall,
+            gameplay::sync_docks,
             gameplay::remove_fish_from_basket,
-            ui::handle_uncle_selection,
+            systems::hud::tab_buttons,
+            systems::hud::build_chip_press,
+            systems::hud::dock_panel_buttons,
+            systems::upgrades::upgrades_input,
             ui::uncle_hotkeys,
             ui::handle_new_world,
             ui::handle_let_go_buttons,
@@ -128,6 +138,7 @@ fn main() {
             gameplay::turbine_system,
             gameplay::market_demand_system,
             (gameplay::sync_kerimov_aura, gameplay::tick_azertech),
+            (gameplay::apply_dock_orders, gameplay::hold_rares_system),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -151,7 +162,6 @@ fn main() {
             ui::let_go_button_visual,
             ui::update_basket_value_display,
             ui::cash_out_button_visual,
-            ui::uncle_button_visual,
             ui::update_fishdex_display,
             ui::update_shrimp_market_ui,
             ui::update_lore_banner,
@@ -181,6 +191,17 @@ fn main() {
             ui::update_demand_ui,
             gameplay::azertech_visuals,
             gameplay::update_stage_text,
+            gameplay::sync_rods,
+            setup::shrimp_panel_visibility,
+            systems::upgrades::upgrades_visibility,
+            systems::upgrades::upgrades_visuals,
+            systems::upgrades::upgrades_details,
+        ).in_set(GameSet::UiSync))
+        .add_systems(Update, (
+            systems::hud::build_bar_system,
+            systems::hud::build_chip_visuals,
+            systems::hud::update_dock_panel,
+            systems::hud::tab_visuals,
         ).in_set(GameSet::UiSync))
         .run();
 }

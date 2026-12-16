@@ -263,7 +263,7 @@ pub fn sync_fishdex_overlay(
                 },
                 background_color: palette::PANEL.with_alpha(0.97).into(),
                 border_color: palette::GOLD.into(),
-                border_radius: BorderRadius::all(Val::Px(14.0)),
+                border_radius: BorderRadius::ZERO,
                 z_index: ZIndex::Global(45),
                 ..default()
             },

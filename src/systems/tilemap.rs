@@ -18,54 +18,35 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, 1),  (0, 1),  (1, 1),
 ];
 
-/// First pass: decide Water vs land for every tile. Smooth value noise (a
-/// coarse random lattice, blended) gives lakes and inlets rather than speckle,
-/// with a lake in the middle of the starter basin. Same seed, same coastline.
-fn roll_water_grid(world_seed: &mut WorldSeed) -> Vec<Vec<bool>> {
-    let center = Vec2::new(TILE_WIDTH as f32 / 2.0, TILE_HEIGHT as f32 / 2.0);
-    let (lw, lh) = (TILE_WIDTH / NOISE_CELL + 2, TILE_HEIGHT / NOISE_CELL + 2);
-    let lattice: Vec<Vec<f32>> = (0..lh).map(|_| (0..lw).map(|_| world_seed.rng.gen::<f32>()).collect()).collect();
+/// The first water row of each column. Smooth 1-D value noise gives bays and
+/// headlands; the columns around each dock slot are flattened so every pier
+/// has open water on both sides. Same seed, same coastline.
+pub fn shore_rows(world_seed: &mut WorldSeed) -> Vec<usize> {
+    let lattice: Vec<f32> = (0..TILE_WIDTH / SHORE_CELL + 2).map(|_| world_seed.rng.gen::<f32>()).collect();
     let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-    let mut noise = vec![vec![0.0f32; TILE_WIDTH]; TILE_HEIGHT];
-    for (y, row) in noise.iter_mut().enumerate() {
-        for (x, cell) in row.iter_mut().enumerate() {
-            let fx = x as f32 / NOISE_CELL as f32;
-            let fy = y as f32 / NOISE_CELL as f32;
-            let (ix, iy) = (fx as usize, fy as usize);
-            let (tx, ty) = (smooth(fx.fract()), smooth(fy.fract()));
-            let top = lattice[iy][ix] * (1.0 - tx) + lattice[iy][ix + 1] * tx;
-            let bottom = lattice[iy + 1][ix] * (1.0 - tx) + lattice[iy + 1][ix + 1] * tx;
-            *cell = top * (1.0 - ty) + bottom * ty + (world_seed.rng.gen::<f32>() - 0.5) * NOISE_JITTER;
-        }
-    }
-    // Every seed gets the same share of water in each lease ring: the cut-off
-    // is that quantile of the ring's own noise.
-    let ring_of = |x: usize, y: usize| {
-        (0..LEASE_RINGS.len())
-            .find(|&l| crate::resources::LandLease { level: l }.contains(x, y))
-            .unwrap_or(LEASE_RINGS.len() - 1)
-    };
-    let cuts: Vec<f32> = (0..LEASE_RINGS.len())
-        .map(|ring| {
-            let mut zone: Vec<f32> = (0..TILE_HEIGHT)
-                .flat_map(|y| (0..TILE_WIDTH).map(move |x| (x, y)))
-                .filter(|&(x, y)| ring_of(x, y) == ring)
-                .map(|(x, y)| noise[y][x])
-                .collect();
-            zone.sort_by(f32::total_cmp);
-            zone[((zone.len() as f32 * WATER_THRESHOLD) as usize).min(zone.len() - 1)]
+    let mut rows: Vec<usize> = (0..TILE_WIDTH)
+        .map(|x| {
+            let fx = x as f32 / SHORE_CELL as f32;
+            let (i, t) = (fx as usize, smooth(fx.fract()));
+            let v = lattice[i] * (1.0 - t) + lattice[i + 1] * t;
+            let jitter = (world_seed.rng.gen::<f32>() - 0.5) * SHORE_JITTER;
+            (SHORE_ROW + (v - 0.5) * 2.0 * SHORE_WOBBLE + jitter).round().clamp(SHORE_MIN as f32, SHORE_MAX as f32) as usize
         })
         .collect();
-    noise
-        .iter()
-        .enumerate()
-        .map(|(y, row)| {
-            row.iter()
-                .enumerate()
-                .map(|(x, &n)| n < cuts[ring_of(x, y)] || Vec2::new(x as f32, y as f32).distance(center) < CENTER_WATER_RADIUS)
-                .collect()
-        })
-        .collect()
+    for &dx in DOCK_XS.iter() {
+        let r = rows[dx];
+        for x in dx.saturating_sub(1)..=(dx + 1).min(TILE_WIDTH - 1) {
+            rows[x] = r;
+        }
+    }
+    rows
+}
+
+/// First pass: decide Water vs land for every tile. Sea above the shoreline,
+/// beach and village below.
+fn roll_water_grid(world_seed: &mut WorldSeed) -> Vec<Vec<bool>> {
+    let shore = shore_rows(world_seed);
+    (0..TILE_HEIGHT).map(|y| (0..TILE_WIDTH).map(|x| y >= shore[x]).collect()).collect()
 }
 
 /// Second pass: split land into coastal (touches water) and inland.
@@ -369,17 +350,37 @@ mod tests {
     }
 
     #[test]
-    fn starter_basin_has_room_to_build() {
+    fn coast_has_sea_on_top_and_village_below() {
         use rand::SeedableRng;
-        let lease = LandLease::default();
         for seed in 0..20 {
             let mut ws = WorldSeed { seed, rng: rand_chacha::ChaCha8Rng::seed_from_u64(seed) };
             let t = classify_tiles(&roll_water_grid(&mut ws));
-            let count = |want| (0..TILE_HEIGHT).flat_map(|y| (0..TILE_WIDTH).map(move |x| (x, y)))
-                .filter(|&(x, y)| lease.contains(x, y) && t[y][x] == want).count();
-            let (coast, inland) = (count(TileType::CoastalLand), count(TileType::InlandLand));
-            assert!(coast >= 40, "seed {seed}: {coast} coast tiles");
-            assert!(inland >= 40, "seed {seed}: {inland} steppe tiles");
+            for x in 0..TILE_WIDTH {
+                assert_eq!(t[TILE_HEIGHT - 1][x], TileType::Water, "seed {seed} col {x}: no sea");
+                assert_eq!(t[0][x], TileType::InlandLand, "seed {seed} col {x}: no village");
+            }
+            for &(px, py) in VILLAGE_PLOT_ROWS.iter().flat_map(|&y| [(MARKET_AT.0, y)]).collect::<Vec<_>>().iter() {
+                assert_eq!(t[py][px], TileType::InlandLand);
+            }
+        }
+    }
+
+    #[test]
+    fn every_dock_slot_has_a_beach_and_open_water() {
+        use rand::SeedableRng;
+        for seed in 0..20 {
+            let mut ws = WorldSeed { seed, rng: rand_chacha::ChaCha8Rng::seed_from_u64(seed) };
+            let t = classify_tiles(&roll_water_grid(&mut ws));
+            for i in 0..DOCK_XS.len() {
+                let site = crate::systems::gameplay::dock_site(&t, i);
+                let (x, y) = (site.x as usize, site.y as usize);
+                assert_eq!(t[y][x], TileType::CoastalLand, "seed {seed} dock {i}");
+                for dy in 1..=PIER_TILES {
+                    for dx in [x - 1, x, x + 1] {
+                        assert_eq!(t[y + dy][dx], TileType::Water, "seed {seed} dock {i}: land beside the pier");
+                    }
+                }
+            }
         }
     }
 

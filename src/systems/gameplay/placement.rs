@@ -16,14 +16,6 @@ const UNCLE_DRAW_SIZE: Vec2 = Vec2::new(20.0 * PIXEL_SCALE, 24.0 * PIXEL_SCALE);
 pub(crate) const UNCLE_DRAW_LIFT: f32 = 5.0 * PIXEL_SCALE;
 const BADGE_SIZE: Vec2 = Vec2::new(46.0, 20.0);
 
-/// Picks the water tile an uncle on (x, y) casts into, using FACING_ORDER.
-pub fn choose_facing(x: usize, y: usize, is_water: impl Fn(i32, i32) -> bool) -> IVec2 {
-    fishing::FACING_ORDER
-        .into_iter()
-        .find(|d| is_water(x as i32 + d.x, y as i32 + d.y))
-        .unwrap_or(IVec2::X)
-}
-
 /// Spawns an uncle on a tile: sprite, rod/line overlay and basket badge.
 /// `basket` restores fish from a save; new hires pass an empty Vec.
 #[allow(clippy::too_many_arguments)]
@@ -35,11 +27,12 @@ pub(crate) fn spawn_uncle(
     tile_pos: Vec2,
     tile_x: usize,
     tile_y: usize,
-    facing: IVec2,
     basket: Vec<Fish>,
     slot: u8,
     kit: UncleKit,
+    rod_tier: usize,
 ) {
+    let facing = crate::components::dock_facing(slot);
     let mut uncle = Uncle {
         uncle_type,
         x: tile_x,
@@ -82,7 +75,7 @@ pub(crate) fn spawn_uncle(
         .with_children(|parent| {
             // Rod, line and bobber, centered on the tile (undo the sprite lift).
             parent.spawn((SpriteBundle {
-                texture: world_art.rod(facing),
+                texture: world_art.rod(facing, rod_tier),
                 transform: Transform::from_xyz(0.0, -UNCLE_DRAW_LIFT, 0.1),
                 sprite: Sprite {
                     custom_size: Some(Vec2::splat(fishing::OVERLAY_PX as f32 * PIXEL_SCALE)),
@@ -110,8 +103,8 @@ pub(crate) fn spawn_uncle(
                         custom_size: Some(BADGE_SIZE),
                         ..default()
                     },
-                    // Crew badges fan out so they don't cover each other.
-                    transform: Transform::from_xyz([0.0, -34.0, 34.0][slot.min(2) as usize], UNCLE_DRAW_SIZE.y / 2.0 + 8.0, 3.0),
+                    // Badges sit on the open-water side so a crew's don't stack.
+                    transform: Transform::from_xyz(facing.x as f32 * 30.0, UNCLE_DRAW_SIZE.y / 2.0 - 6.0, 3.0),
                     ..default()
                 })
                 .with_children(|badge| {
@@ -165,19 +158,13 @@ pub(crate) fn point_in_square(point: Vec2, center: Vec2, half_size: f32) -> bool
         && point.y <= center.y + half_size
 }
 
-/// The uncle under a world point: someone walking past it first, then whoever
-/// fishes from that tile.
-pub(crate) fn uncle_at(uncles: &[(Entity, &Uncle)], world: Vec2, tile: UVec2) -> Option<Entity> {
+/// The uncle under a world point: whoever's sprite is nearest the cursor.
+pub(crate) fn uncle_at(uncles: &[(Entity, &Uncle)], world: Vec2, _tile: UVec2) -> Option<Entity> {
+    let body = |u: &Uncle| u.pos + Vec2::new(0.0, UNCLE_DRAW_LIFT * 0.6);
     uncles
         .iter()
-        .find(|(_, u)| u.state != UncleState::Fishing && point_in_square(world, u.pos, TILE_SIZE / 2.0))
-        .or_else(|| {
-            // A crew shares the tile: pick whoever stands nearest the cursor.
-            uncles
-                .iter()
-                .filter(|(_, u)| u.state == UncleState::Fishing && u.x as u32 == tile.x && u.y as u32 == tile.y)
-                .min_by(|a, b| a.1.pos.distance(world).total_cmp(&b.1.pos.distance(world)))
-        })
+        .filter(|(_, u)| (world - body(u)).abs().cmple(Vec2::new(22.0, 30.0)).all())
+        .min_by(|a, b| body(a.1).distance(world).total_cmp(&body(b.1).distance(world)))
         .map(|(e, _)| *e)
 }
 
@@ -190,7 +177,8 @@ pub enum BuildRefused {
     Locked,
 }
 
-/// Hires `uncle_type` onto coast tile (x, y), paying for them.
+/// Hires `uncle_type` into dock `dock`'s crew, paying for them. They take the
+/// first free spot on the pier and follow the dock's standing orders.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_hire(
     commands: &mut Commands,
@@ -199,18 +187,18 @@ pub(crate) fn try_hire(
     game_state: &mut GameState,
     grid: &TileGrid,
     lease: &LandLease,
+    docks: &super::docks::Docks,
     crew: &[u8],
     uncle_type: UncleType,
-    x: usize,
-    y: usize,
+    dock: usize,
+    rod_tier: usize,
 ) -> Result<(), BuildRefused> {
-    if grid.at(x as i32, y as i32) != Some(TileType::CoastalLand) {
+    if !docks.is_built(dock) {
         return Err(BuildRefused::WrongTerrain);
     }
-    if !lease.contains(x, y) {
+    if !super::docks::dock_in_lease(lease, dock) {
         return Err(BuildRefused::Locked);
     }
-    // Up to CREW_MAX uncles per coast tile; the newcomer takes the first free spot.
     let Some(slot) = (0..CREW_MAX as u8).find(|s| !crew.contains(s)) else {
         return Err(BuildRefused::Occupied);
     };
@@ -218,9 +206,33 @@ pub(crate) fn try_hire(
     if game_state.gold < cost {
         return Err(BuildRefused::TooPoor);
     }
-    let facing = choose_facing(x, y, |x, y| grid.at(x, y) == Some(TileType::Water));
     game_state.gold -= cost;
-    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, facing, Vec::new(), slot, UncleKit::default());
+    let site = super::docks::dock_site(&grid.0, dock);
+    let (x, y) = (site.x as usize, site.y as usize);
+    let kit = UncleKit { auto: docks.orders(dock).sell, ..default() };
+    spawn_uncle(commands, ui, world_art, uncle_type, tile_world_pos(x, y), x, y, Vec::new(), slot, kit, rod_tier);
+    Ok(())
+}
+
+/// Builds dock `dock` if its slot is leased and there's gold for it.
+pub(crate) fn try_build_dock(
+    game_state: &mut GameState,
+    lease: &LandLease,
+    docks: &mut super::docks::Docks,
+    dock: usize,
+) -> Result<(), BuildRefused> {
+    if docks.is_built(dock) {
+        return Err(BuildRefused::Occupied);
+    }
+    if !super::docks::dock_in_lease(lease, dock) {
+        return Err(BuildRefused::Locked);
+    }
+    let cost = docks.next_cost();
+    if game_state.gold < cost {
+        return Err(BuildRefused::TooPoor);
+    }
+    game_state.gold -= cost;
+    docks.built[dock] = Some(Default::default());
     Ok(())
 }
 
@@ -236,7 +248,7 @@ pub(crate) fn try_dig_pond(
     y: usize,
     pond_built: &mut EventWriter<ShrimpPondBuiltEvent>,
 ) -> Result<(), BuildRefused> {
-    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
+    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) || !super::docks::is_village_plot(x, y) {
         return Err(BuildRefused::WrongTerrain);
     }
     if !lease.contains(x, y) {
@@ -275,7 +287,7 @@ pub(crate) fn try_build_stable(
     if !allowed {
         return Err(BuildRefused::Locked);
     }
-    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) {
+    if grid.at(x as i32, y as i32) != Some(TileType::InlandLand) || !super::docks::is_village_plot(x, y) {
         return Err(BuildRefused::WrongTerrain);
     }
     if !lease.contains(x, y) {
@@ -322,9 +334,24 @@ pub(crate) fn crew_slots<'a>(uncles: impl Iterator<Item = &'a Uncle>, x: usize, 
     uncles.filter(|u| u.x == x && u.y == y).map(|u| u.slot).collect()
 }
 
+/// Whether the R&D board has unlocked a build.
+pub fn build_unlocked(sel: BuildSelection, research: &super::research::Research) -> bool {
+    use super::research::Tech;
+    match sel {
+        BuildSelection::None | BuildSelection::Uncle(_) | BuildSelection::Dock => true,
+        BuildSelection::ShrimpPond => research.has(Tech::Pond),
+        BuildSelection::Road => research.has(Tech::Roads),
+        BuildSelection::Stable => research.has(Tech::Horse),
+        BuildSelection::DronePad => research.has(Tech::Drone),
+        BuildSelection::KerimovHq => research.has(Tech::Kerimov),
+        BuildSelection::Launcher => research.has(Tech::Khyrsos),
+    }
+}
+
 /// Left press on the board: bonk a raider; press an uncle to select them (waking
-/// them if they doze) and start a drag toward the market; or hire / dig on an
-/// empty tile with the build chosen in the hire panel.
+/// them if they doze) and start a drag toward the market; click a dock to look
+/// at its crew (or hire into it with a crew chip armed); or build on a plot
+/// with the chip chosen in the build bar.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
@@ -333,8 +360,7 @@ pub fn handle_board_click(
     mut uncles_q: Query<(Entity, &mut Uncle)>,
     ponds_q: Query<&ShrimpPond>,
     mut commands: Commands,
-    ui: Res<UiAssets>,
-    world_art: Res<WorldArt>,
+    (ui, world_art): (Res<UiAssets>, Res<WorldArt>),
     grid: Res<TileGrid>,
     mut game_state: ResMut<GameState>,
     selected_build: Res<SelectedBuild>,
@@ -353,6 +379,11 @@ pub fn handle_board_click(
         Query<&super::couriers::Stable>,
         Res<crate::resources::Roads>,
         Res<crate::resources::Progress>,
+    ),
+    (mut docks, mut selected_dock, research): (
+        ResMut<super::docks::Docks>,
+        ResMut<super::docks::SelectedDock>,
+        Res<super::research::Research>,
     ),
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) || pointer.over_ui || menu.tile.is_some() {
@@ -383,31 +414,54 @@ pub fn handle_board_click(
         return;
     }
 
-    if let Some(uncle_entity) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world_pos, tile) {
-        for entity in selected_marker_q.iter() {
-            commands.entity(entity).remove::<SelectedUncleMarker>();
-        }
-        commands.entity(uncle_entity).insert(SelectedUncleMarker);
-        if let Ok((_, mut uncle)) = uncles_q.get_mut(uncle_entity) {
-            if wake_uncle(&mut uncle) {
-                woken.send(UncleWokenEvent { uncle: uncle_entity });
+    let (x, y) = (tile.x as usize, tile.y as usize);
+    let dock = super::docks::dock_at_tile(&grid.0, x, y);
+    let armed_hire = matches!(selected_build.0, BuildSelection::Uncle(_));
+
+    if !armed_hire {
+        if let Some(uncle_entity) = uncle_at(&uncles_q.iter().collect::<Vec<_>>(), world_pos, tile) {
+            for entity in selected_marker_q.iter() {
+                commands.entity(entity).remove::<SelectedUncleMarker>();
             }
+            commands.entity(uncle_entity).insert(SelectedUncleMarker);
+            if let Ok((_, mut uncle)) = uncles_q.get_mut(uncle_entity) {
+                if let Some(i) = super::docks::dock_of(&uncle) {
+                    selected_dock.0 = Some(i);
+                }
+                if wake_uncle(&mut uncle) {
+                    woken.send(UncleWokenEvent { uncle: uncle_entity });
+                }
+            }
+            drag.uncle = Some(uncle_entity);
+            drag.start = world_pos;
+            return;
         }
-        drag.uncle = Some(uncle_entity);
-        drag.start = world_pos;
+    }
+
+    if let Some(i) = dock {
+        if docks.is_built(i) {
+            selected_dock.0 = Some(i);
+        }
+        let _ = match selected_build.0 {
+            BuildSelection::Uncle(uncle_type) => {
+                let site = super::docks::dock_site(&grid.0, i);
+                let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), site.x as usize, site.y as usize);
+                try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &docks, &crew, uncle_type, i, research.rod_tier())
+            }
+            BuildSelection::Dock => try_build_dock(&mut game_state, &lease, &mut docks, i).map(|_| selected_dock.0 = Some(i)),
+            _ => Ok(()),
+        };
         return;
     }
 
-    let (x, y) = (tile.x as usize, tile.y as usize);
+    if !build_unlocked(selected_build.0, &research) {
+        return;
+    }
     let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
     // Wrong terrain, locked land or not enough gold: the click just does nothing.
     let _ = match selected_build.0 {
         BuildSelection::ShrimpPond => {
             try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built)
-        }
-        BuildSelection::Uncle(uncle_type) => {
-            let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), x, y);
-            try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &crew, uncle_type, x, y)
         }
         BuildSelection::Stable | BuildSelection::DronePad | BuildSelection::KerimovHq | BuildSelection::Launcher => {
             use super::couriers::Site;
@@ -422,7 +476,7 @@ pub fn handle_board_click(
             try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed)
         }
         // Roads are painted by `paint_roads` while the button is held.
-        BuildSelection::Road => Ok(()),
+        _ => Ok(()),
     };
 }
 
@@ -481,17 +535,5 @@ pub fn update_selection_bracket(
             *visibility = Visibility::Visible;
         }
         Err(_) => *visibility = Visibility::Hidden,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prefers_sideways_water_then_diagonal_then_vertical() {
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (4, 5) || (x, y) == (5, 6)), IVec2::NEG_X);
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (6, 4)), IVec2::new(1, -1));
-        assert_eq!(choose_facing(5, 5, |x, y| (x, y) == (5, 6)), IVec2::Y);
     }
 }

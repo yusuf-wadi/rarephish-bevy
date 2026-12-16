@@ -110,11 +110,17 @@ pub fn auto_dispatch_system(
     roads: Res<Roads>,
     lease: Res<LandLease>,
     mut dispatched: EventWriter<HaulDispatchedEvent>,
+    docks: Res<super::docks::Docks>,
 ) {
     let Ok(&market) = market_q.get_single() else { return };
     let ponds: Vec<IVec2> = ponds_q.iter().map(|p| IVec2::new(p.x as i32, p.y as i32)).collect();
     for (e, mut uncle) in uncles_q.iter_mut() {
         let Some(sprint) = uncle.auto.wants(&uncle) else { continue };
+        // Hold-for-rares crews don't sell a basket of commons (a thrash sprint still goes).
+        let holding = super::docks::dock_of(&uncle).is_some_and(|i| docks.orders(i).hold_rares);
+        if holding && !sprint && !super::docks::has_rare(&uncle) {
+            continue;
+        }
         let fish_count = uncle.basket.fish.len();
         let was_fishing = uncle.state == UncleState::Fishing;
         let went = match (sprint, uncle.state) {

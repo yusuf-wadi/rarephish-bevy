@@ -1,6 +1,8 @@
 //! Core gameplay systems, split by concern.
 //!
-//! - `placement`: putting uncles on coastal tiles and selecting them
+//! - `placement`: hiring uncles into dock crews, building on plots, selecting
+//! - `docks`: fixed piers, crews of four, standing orders, village plots
+//! - `research`: the AzTech R&D circuit-board tech tree
 //! - `fishing`: uncle timers and the 4-part modular fish roller
 //! - `fishdex`: records catches and first-time discoveries
 //! - `escape`: per-frame escape rolls for basket fish
@@ -19,6 +21,7 @@
 
 pub mod azertech;
 pub mod couriers;
+pub mod docks;
 pub mod economy;
 pub mod events_director;
 pub mod escape;
@@ -31,11 +34,13 @@ pub mod notifications;
 pub mod placement;
 pub mod pointer;
 pub mod raiders;
+pub mod research;
 pub mod shrimp;
 pub mod zara;
 
 pub use azertech::*;
 pub use couriers::*;
+pub use docks::*;
 pub use economy::*;
 pub use events_director::*;
 pub use escape::*;
@@ -48,5 +53,6 @@ pub use notifications::*;
 pub use placement::*;
 pub use pointer::*;
 pub use raiders::*;
+pub use research::*;
 pub use shrimp::*;
 pub use zara::*;

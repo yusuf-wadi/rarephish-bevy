@@ -23,7 +23,8 @@ pub struct WorldCamera {
 pub fn board_viewport_rect() -> Rect {
     let left = OUTER_PAD + LEFT_W + GAP;
     let right = 1400.0 - OUTER_PAD - RIGHT_W - GAP;
-    let top = OUTER_PAD + HEADER_H + GAP;
+    let top = crate::systems::hud::TABS_TOP + crate::systems::hud::TABS_H + 8.0;
+    let _ = (HEADER_H, OUTER_PAD);
     let bottom = 900.0 - OUTER_PAD - 68.0 - GAP;
     Rect::new(left, top, right, bottom)
 }
