@@ -19,6 +19,7 @@
 //! - `azertech`: lore stages, Selim Kerimov, Khyrsos launchers, interceptors, Agartha
 //! - `economy`: sending uncles to market, discarding fish
 //! - `notifications`: reacts to gameplay events (console log for now)
+//! - `world`: the real-Earth world map, sea routes, canal gates and survey voyages
 
 pub mod azertech;
 pub mod couriers;
@@ -38,6 +39,7 @@ pub mod raiders;
 pub mod research;
 pub mod shrimp;
 pub mod staff;
+pub mod world;
 pub mod zara;
 
 pub use azertech::*;
@@ -58,4 +60,5 @@ pub use raiders::*;
 pub use research::*;
 pub use shrimp::*;
 pub use staff::*;
+pub use world::{WorldState, voyage_system};
 pub use zara::*;

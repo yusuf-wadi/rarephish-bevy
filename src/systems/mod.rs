@@ -10,3 +10,4 @@ pub mod catch_feed;
 pub mod hud;
 pub mod upgrades;
 pub mod confirm;
+pub mod world_map;
