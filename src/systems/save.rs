@@ -19,6 +19,7 @@ use crate::systems::tilemap::{spawn_world, tile_world_pos};
 
 /// 2: 48x32 canvas, lease rings, 2x2 market, uncle crews.
 /// 3: 64x20 coastline, docks with crews of four and orders, R&D research.
+///    (v3 saves gain the world chart and fleet; older v3 files load with a fresh one.)
 pub const SAVE_VERSION: u32 = 3;
 
 pub fn save_path() -> PathBuf {
@@ -80,6 +81,9 @@ pub struct SaveGame {
     /// Researched chips on the AzTech R&D board.
     #[serde(default)]
     pub research: crate::systems::gameplay::Research,
+    /// The world chart, gates and fleet.
+    #[serde(default)]
+    pub world: crate::systems::gameplay::WorldState,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -219,6 +223,7 @@ pub fn ascension_save(seed: u64, dex: &FishDex, progress: &crate::resources::Pro
         },
         docks: Default::default(),
         research: Default::default(),
+        world: Default::default(),
     }
 }
 
@@ -299,7 +304,7 @@ pub fn save_load_hotkeys(
         Res<crate::resources::Progress>,
         Query<&crate::systems::gameplay::Stable, With<crate::systems::gameplay::Interceptor>>,
     ),
-    (docks, research): (Res<crate::systems::gameplay::Docks>, Res<crate::systems::gameplay::Research>),
+    (docks, research, world): (Res<crate::systems::gameplay::Docks>, Res<crate::systems::gameplay::Research>, Res<crate::systems::gameplay::WorldState>),
 ) {
     if keyboard.just_pressed(KeyCode::F5) {
         let mut signatures: Vec<String> = fishdex.discovered_signatures.iter().cloned().collect();
@@ -367,6 +372,7 @@ pub fn save_load_hotkeys(
             progress: extra.6.clone(),
             docks: docks.clone(),
             research: research.clone(),
+            world: world.clone(),
         };
         match write_save(&save, &save_path()) {
             Ok(()) => {
@@ -423,10 +429,11 @@ pub fn apply_pending_load(
         Option<Res<Ascending>>,
         EventWriter<crate::events::NewswireEvent>,
     ),
-    (mut docks, mut research, mut selected_dock): (
+    (mut docks, mut research, mut selected_dock, mut world): (
         ResMut<crate::systems::gameplay::Docks>,
         ResMut<crate::systems::gameplay::Research>,
         ResMut<crate::systems::gameplay::SelectedDock>,
+        ResMut<crate::systems::gameplay::WorldState>,
     ),
 ) {
     let Some(pending) = pending else { return };
@@ -492,6 +499,17 @@ pub fn apply_pending_load(
     docks.built.resize(DOCK_XS.len(), None);
     *research = save.research.clone();
     selected_dock.0 = None;
+    // The fleet sailed on while the game was closed.
+    *world = save.world.clone();
+    world.dirty += 1;
+    if let Some(secs) = away {
+        let reports = crate::systems::gameplay::world::offline_voyages(&mut world, secs);
+        let (mut gs, mut prog) = (state.p0(), progress.clone());
+        crate::systems::gameplay::world::apply_reports(reports, &mut gs, &mut prog, &mut |text, color| {
+            news.send(crate::events::NewswireEvent { text, color });
+        });
+        progress.lifetime_gold = prog.lifetime_gold;
+    }
     // Staff raids start over with the usual grace period.
     commands.insert_resource(crate::systems::gameplay::StaffDirector::default());
     *demand = crate::resources::MarketDemand::default();
@@ -648,6 +666,13 @@ mod tests {
                 let mut r = crate::systems::gameplay::Research::default();
                 r.owned.insert(crate::systems::gameplay::Tech::BaitTin);
                 r
+            },
+            world: {
+                let mut w = crate::systems::gameplay::WorldState::default();
+                let mut gold = 10_000;
+                w.buy_ship(&mut gold);
+                w.open_gate(crate::systems::gameplay::world::Gate::VolgaDon, &mut gold);
+                w
             },
         }
     }

@@ -3,6 +3,7 @@
 
 pub mod azertech;
 pub mod canvas;
+pub mod chart;
 pub mod fish;
 pub mod fishing;
 pub mod icons;

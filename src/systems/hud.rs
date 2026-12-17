@@ -85,19 +85,19 @@ pub fn keycap(style: Style) -> ButtonBundle {
 pub enum Tab {
     #[default]
     Coast,
-    SeaChart,
+    World,
     ShrimpWorks,
     Upgrades,
     FishDex,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Coast, Tab::SeaChart, Tab::ShrimpWorks, Tab::Upgrades, Tab::FishDex];
+    pub const ALL: [Tab; 5] = [Tab::Coast, Tab::World, Tab::ShrimpWorks, Tab::Upgrades, Tab::FishDex];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Coast => "COAST",
-            Tab::SeaChart => "SEA CHART",
+            Tab::World => "WORLD",
             Tab::ShrimpWorks => "SHRIMP WORKS",
             Tab::Upgrades => "R&D",
             Tab::FishDex => "FISHDEX",
@@ -107,7 +107,7 @@ impl Tab {
     fn key(self) -> &'static str {
         match self {
             Tab::Coast => "",
-            Tab::SeaChart => "",
+            Tab::World => "M",
             Tab::ShrimpWorks => "",
             Tab::Upgrades => "U",
             Tab::FishDex => "X",
@@ -117,7 +117,7 @@ impl Tab {
     /// Scenes that arrive in later updates show a lock and the era that opens them.
     fn locked(self) -> Option<&'static str> {
         match self {
-            Tab::SeaChart | Tab::ShrimpWorks => Some("II"),
+            Tab::ShrimpWorks => Some("II"),
             _ => None,
         }
     }
@@ -176,6 +176,7 @@ pub fn tab_buttons(
     mut active: ResMut<ActiveTab>,
     mut dex: ResMut<FishDex>,
     menu: Res<TileMenu>,
+    world_ui: Res<crate::systems::world_map::WorldUi>,
 ) {
     for (interaction, tab) in buttons.iter() {
         if *interaction != Interaction::Pressed {
@@ -184,14 +185,19 @@ pub fn tab_buttons(
         match tab.0 {
             Tab::Coast => active.0 = Tab::Coast,
             Tab::Upgrades => active.0 = if active.0 == Tab::Upgrades { Tab::Coast } else { Tab::Upgrades },
+            Tab::World => active.0 = if active.0 == Tab::World { Tab::Coast } else { Tab::World },
             Tab::FishDex => dex.open = !dex.open,
-            Tab::SeaChart | Tab::ShrimpWorks => {}
+            Tab::ShrimpWorks => {}
         }
     }
     if keys.just_pressed(KeyCode::KeyU) {
         active.0 = if active.0 == Tab::Upgrades { Tab::Coast } else { Tab::Upgrades };
     }
-    if keys.just_pressed(KeyCode::Escape) && active.0 == Tab::Upgrades && menu.tile.is_none() {
+    if keys.just_pressed(KeyCode::KeyM) {
+        active.0 = if active.0 == Tab::World { Tab::Coast } else { Tab::World };
+    }
+    // Esc leaves a full scene; on the world map it first drops a planned route.
+    if keys.just_pressed(KeyCode::Escape) && matches!(active.0, Tab::Upgrades | Tab::World) && menu.tile.is_none() && !world_ui.has_plan() {
         active.0 = Tab::Coast;
     }
 }

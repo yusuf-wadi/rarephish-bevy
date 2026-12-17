@@ -209,7 +209,11 @@ pub fn upgrades_visibility(
         *v = if open { Visibility::Visible } else { Visibility::Hidden };
     }
     for mut v in side.iter_mut() {
-        *v = if open { Visibility::Hidden } else { Visibility::Inherited };
+        if open {
+            *v = Visibility::Hidden;
+        } else if active.0 == Tab::Coast {
+            *v = Visibility::Inherited;
+        }
     }
 }
 

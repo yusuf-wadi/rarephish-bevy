@@ -81,6 +81,8 @@ fn main() {
         .init_resource::<systems::upgrades::UpgradeFocus>()
         .init_resource::<gameplay::StaffDirector>()
         .init_resource::<systems::confirm::PendingConfirm>()
+        .init_resource::<gameplay::WorldState>()
+        .init_resource::<systems::world_map::WorldUi>()
         .configure_sets(
             Update,
             (
@@ -92,7 +94,7 @@ fn main() {
                 .chain(),
         )
         // Startup systems
-        .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui, systems::upgrades::spawn_upgrades).chain()))
+        .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui, systems::upgrades::spawn_upgrades, systems::world_map::spawn_world_map).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Startup, catch_feed::setup_catch_feed)
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
@@ -119,6 +121,7 @@ fn main() {
             systems::hud::build_chip_press,
             systems::hud::dock_panel_buttons,
             systems::upgrades::upgrades_input,
+            systems::world_map::world_map_input.after(systems::hud::tab_buttons),
             ui::uncle_hotkeys,
             ui::handle_new_world,
             ui::handle_let_go_buttons,
@@ -143,6 +146,7 @@ fn main() {
             (gameplay::apply_dock_orders, gameplay::hold_rares_system),
             (gameplay::staff_director_system, gameplay::staff_movement_system, gameplay::guard_system, gameplay::staff_defenses).chain(),
             gameplay::raid_report_system,
+            gameplay::voyage_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -209,6 +213,13 @@ fn main() {
             systems::hud::update_dock_panel,
             systems::hud::tab_visuals,
             systems::confirm::sync_confirm,
+        ).in_set(GameSet::UiSync))
+        .add_systems(Update, (
+            systems::world_map::world_visibility,
+            systems::world_map::redraw_chart,
+            systems::world_map::sync_chart_markers,
+            systems::world_map::update_side_panel,
+            systems::world_map::update_fleet_strip,
         ).in_set(GameSet::UiSync))
         .run();
 }
