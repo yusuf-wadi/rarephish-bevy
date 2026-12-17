@@ -20,7 +20,9 @@ const SCALE: f32 = 2.0;
 const MAP_W: f32 = WW as f32 * SCALE;
 const MAP_H: f32 = WH as f32 * SCALE;
 const SIDE_W: f32 = 128.0;
-const CARD_W: f32 = 170.0;
+const CARD_W: f32 = 176.0;
+/// The fleet strip is one slim row of cards under the chart.
+const STRIP_H: f32 = 84.0;
 
 /// What the player is doing on the chart.
 #[derive(Resource, Default)]
@@ -143,9 +145,10 @@ pub fn spawn_world_map(mut commands: Commands, ui: Res<UiAssets>, mut images: Re
                     left: Val::Px(left),
                     top: Val::Px(top),
                     width: Val::Px(1400.0 - OUTER_PAD - left),
-                    height: Val::Px(900.0 - OUTER_PAD - top),
+                    // Ends where the board does, so the newswire below stays in view.
+                    height: Val::Px(crate::systems::camera::board_viewport_rect().max.y - top),
                     padding: UiRect::all(Val::Px(10.0)),
-                    row_gap: Val::Px(10.0),
+                    row_gap: Val::Px(8.0),
                     flex_direction: FlexDirection::Column,
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
@@ -163,15 +166,16 @@ pub fn spawn_world_map(mut commands: Commands, ui: Res<UiAssets>, mut images: Re
         .with_children(|root| {
             bevel(root, 3.0, true);
             screws(root);
-            root.spawn(NodeBundle { style: Style { column_gap: Val::Px(10.0), ..default() }, ..default() }).with_children(|row| {
-                // The chart, in a screen well.
+            root.spawn(NodeBundle { style: Style { column_gap: Val::Px(10.0), flex_grow: 1.0, ..default() }, ..default() }).with_children(|row| {
+                // The chart, in a screen well (centred if the well is taller).
                 row.spawn(NodeBundle {
-                    style: Style { width: Val::Px(MAP_W + 4.0), height: Val::Px(MAP_H + 4.0), border: UiRect::all(Val::Px(2.0)), overflow: Overflow::clip(), ..default() },
+                    style: Style { width: Val::Px(MAP_W + 4.0), border: UiRect::all(Val::Px(2.0)), overflow: Overflow::clip(), align_items: AlignItems::Center, ..default() },
                     background_color: C_SCREEN.into(),
                     border_color: C_LO.into(),
                     ..default()
                 })
                 .with_children(|well| {
+                    well.spawn(NodeBundle { style: Style { width: Val::Px(MAP_W), height: Val::Px(MAP_H), ..default() }, ..default() }).with_children(|well| {
                     well.spawn((
                         ImageBundle { image: UiImage::new(art.chart.clone()), style: abs(0.0, 0.0, MAP_W, MAP_H), ..default() },
                         ChartImage,
@@ -201,16 +205,17 @@ pub fn spawn_world_map(mut commands: Commands, ui: Res<UiAssets>, mut images: Re
                                 });
                         }
                     });
+                    });
                 });
                 // Side screen: plan odds, a site, or a gate.
                 row.spawn((
-                    screen(Style { width: Val::Px(SIDE_W), height: Val::Px(MAP_H + 4.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(6.0)), row_gap: Val::Px(8.0), ..default() }),
+                    screen(Style { width: Val::Px(SIDE_W), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(6.0)), row_gap: Val::Px(8.0), ..default() }),
                     SidePanel,
                 ));
             });
             // Fleet strip.
             root.spawn((
-                NodeBundle { style: Style { flex_grow: 1.0, column_gap: Val::Px(10.0), align_items: AlignItems::Stretch, ..default() }, ..default() },
+                NodeBundle { style: Style { height: Val::Px(STRIP_H), flex_shrink: 0.0, column_gap: Val::Px(8.0), align_items: AlignItems::Stretch, ..default() }, ..default() },
                 FleetStrip,
             ));
             let _ = &ui;
@@ -597,7 +602,7 @@ pub fn update_fleet_strip(
             for s in &world.ships {
                 row.spawn((
                     ButtonBundle {
-                        style: Style { width: Val::Px(CARD_W), flex_direction: FlexDirection::Column, border: UiRect::all(Val::Px(3.0)), ..default() },
+                        style: Style { width: Val::Px(CARD_W), border: UiRect::all(Val::Px(3.0)), ..default() },
                         background_color: C_CASE.into(),
                         border_color: C_DEEP.into(),
                         ..default()
@@ -607,43 +612,45 @@ pub fn update_fleet_strip(
                 .with_children(|card| {
                     // Cream cartridge with the ship.
                     card.spawn(NodeBundle {
-                        style: Style { height: Val::Px(84.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+                        style: Style { width: Val::Px(52.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
                         background_color: C_CREAM.into(),
                         ..default()
                     })
                     .with_children(|c| {
-                        c.spawn(ImageBundle { image: UiImage::new(art.ship_card.clone()), style: Style { width: Val::Px(100.0), height: Val::Px(70.0), ..default() }, ..default() });
+                        c.spawn(ImageBundle { image: UiImage::new(art.ship_card.clone()), style: Style { width: Val::Px(40.0), height: Val::Px(28.0), ..default() }, ..default() });
                     });
-                    card.spawn(screen(Style { flex_grow: 1.0, flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(6.0)), row_gap: Val::Px(6.0), ..default() }))
+                    card.spawn(screen(Style { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, padding: UiRect::all(Val::Px(4.0)), ..default() }))
                         .with_children(|sc| {
                             sc.spawn(NodeBundle { style: Style { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }, ..default() })
                                 .with_children(|top| {
                                     top.spawn(text(s.name.clone(), &ui.display, 8.0, C_CREAM));
-                                    top.spawn(NodeBundle { style: Style { column_gap: Val::Px(3.0), ..default() }, ..default() }).with_children(|h| {
+                                    top.spawn(NodeBundle { style: Style { column_gap: Val::Px(2.0), ..default() }, ..default() }).with_children(|h| {
                                         for k in 0..HULL {
-                                            h.spawn((NodeBundle { style: Style { width: Val::Px(9.0), height: Val::Px(9.0), ..default() }, background_color: C_PHOS.into(), ..default() }, HullPip(s.id, k)));
+                                            h.spawn((NodeBundle { style: Style { width: Val::Px(7.0), height: Val::Px(7.0), ..default() }, background_color: C_PHOS.into(), ..default() }, HullPip(s.id, k)));
                                         }
                                     });
                                 });
-                            sc.spawn(NodeBundle { style: Style { height: Val::Px(12.0), ..default() }, background_color: palette::color(AZ_AMBER_GHOST).into(), ..default() })
+                            sc.spawn(NodeBundle { style: Style { height: Val::Px(6.0), ..default() }, background_color: palette::color(AZ_AMBER_GHOST).into(), ..default() })
                                 .with_children(|b| {
                                     b.spawn((NodeBundle { style: Style { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() }, background_color: C_AMBER.into(), ..default() }, VoyageBar(s.id)));
                                 });
-                            sc.spawn((text("", &ui.lcd, 20.0, C_PHOS), CardStatus(s.id)));
-                            sc.spawn((NodeBundle { style: Style { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), ..default() }, ..default() }, CardFinds(s.id)));
+                            sc.spawn(NodeBundle { style: Style { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(4.0), ..default() }, ..default() })
+                                .with_children(|bottom| {
+                                    bottom.spawn((text("", &ui.lcd, 18.0, C_PHOS), CardStatus(s.id)));
+                                    bottom.spawn((NodeBundle { style: Style { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(2.0), justify_content: JustifyContent::FlexEnd, ..default() }, ..default() }, CardFinds(s.id)));
+                                });
                         });
                 });
             }
             if let Some(cost) = cost {
                 row.spawn((
-                    keycap(Style { width: Val::Px(CARD_W), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: Val::Px(8.0), ..default() }),
+                    keycap(Style { width: Val::Px(96.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: Val::Px(2.0), ..default() }),
                     BuyShipKey,
                 ))
                 .with_children(|k| {
                     bevel(k, 2.0, true);
-                    k.spawn(ImageBundle { image: UiImage::new(art.ship_card.clone()).with_color(Color::srgba(1.0, 1.0, 1.0, 0.5)), style: Style { width: Val::Px(80.0), height: Val::Px(56.0), ..default() }, ..default() });
-                    k.spawn(text("+", &ui.display, 16.0, C_CREAM));
-                    k.spawn((text(crate::systems::upgrades::short_gold(cost), &ui.lcd, 26.0, C_AMBER), BuyShipLabel));
+                    k.spawn(ImageBundle { image: UiImage::new(art.ship_card.clone()).with_color(Color::srgba(1.0, 1.0, 1.0, 0.5)), style: Style { width: Val::Px(40.0), height: Val::Px(28.0), ..default() }, ..default() });
+                    k.spawn((text(format!("+{}", crate::systems::upgrades::short_gold(cost)), &ui.lcd, 22.0, C_AMBER), BuyShipLabel));
                 });
             }
         });
@@ -684,12 +691,12 @@ pub fn update_fleet_strip(
     for (e, f, children) in finds.iter() {
         let Some(s) = world.ships.iter().find(|s| s.id == f.0) else { continue };
         let list = s.voyage.as_ref().map(|v| &v.found).unwrap_or(&s.last_found);
-        if children.map_or(0, |c| c.len()) == list.len().min(12) {
+        if children.map_or(0, |c| c.len()) == list.len().min(6) {
             continue;
         }
         commands.entity(e).despawn_descendants();
         commands.entity(e).with_children(|row| {
-            for &i in list.iter().take(12) {
+            for &i in list.iter().take(6) {
                 let h = art.site(SITES[i].kind, true);
                 let size = icon_size(&images, &h);
                 row.spawn(ImageBundle { image: UiImage::new(h), style: Style { width: Val::Px(size.x), height: Val::Px(size.y), ..default() }, ..default() });
