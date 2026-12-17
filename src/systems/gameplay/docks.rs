@@ -45,6 +45,12 @@ impl Docks {
         self.built.get(i).is_some_and(|d| d.is_some())
     }
 
+    /// The name a player sees: built docks count 1, 2, 3... west to east,
+    /// so the first two are DOCK 1 and DOCK 2 whatever slots they sit on.
+    pub fn number(&self, i: usize) -> usize {
+        self.built.iter().take(i + 1).filter(|d| d.is_some()).count().max(1)
+    }
+
     pub fn orders(&self, i: usize) -> DockOrders {
         self.built.get(i).copied().flatten().unwrap_or_default()
     }
@@ -255,5 +261,19 @@ mod tests {
         assert_eq!(dock_at_tile(&tiles, x, 12), Some(3));
         assert_eq!(dock_at_tile(&tiles, x, 9), None);
         assert_eq!(dock_at_tile(&tiles, x + 1, 12), None);
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    #[test]
+    fn built_docks_count_from_one() {
+        let mut d = Docks::default();
+        d.built = vec![None; DOCK_XS.len()];
+        d.built[4] = Some(Default::default());
+        d.built[5] = Some(Default::default());
+        assert_eq!((d.number(4), d.number(5)), (1, 2));
     }
 }

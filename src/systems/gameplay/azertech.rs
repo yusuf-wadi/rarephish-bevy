@@ -27,6 +27,8 @@ use super::market::sale_value;
 #[derive(Component, Default)]
 pub struct Launcher {
     pub cooldown: f32,
+    /// Recharge for slugs fired at Zara staff (separate from haul launches).
+    pub zap: f32,
 }
 
 /// A drone pad fitted with a Skebob Escape Interceptor.
@@ -83,6 +85,7 @@ pub(crate) fn spawn_site(commands: &mut Commands, world_art: &WorldArt, x: usize
                 Launcher::default(),
             ));
         }
+        Site::GuardPost => super::staff::spawn_guard_post(commands, world_art, x, y),
         Site::Stable | Site::DronePad => unreachable!("couriers::spawn_stable builds these"),
     }
 }

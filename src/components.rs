@@ -129,11 +129,18 @@ impl Uncle {
 }
 
 /// Crew members stand out along their dock's pier, from the beach tile up,
-/// alternating sides so each casts into open water.
+/// alternating sides so each casts into open water. They sit on the pier's
+/// edges and step a sprite-height apart per side, so a crew of four (and
+/// their basket badges) never stack on each other.
 pub fn crew_offset(slot: u8) -> Vec2 {
     let side = if slot % 2 == 0 { -1.0 } else { 1.0 };
-    Vec2::new(side * 12.0, crate::constants::TILE_SIZE * (0.95 + slot as f32 * 0.5))
+    Vec2::new(side * CREW_EDGE_X, crate::constants::TILE_SIZE * 0.6 + slot as f32 * CREW_STEP_Y)
 }
+
+/// How far off the pier's middle a crew member sits.
+pub const CREW_EDGE_X: f32 = 28.0;
+/// Rise per slot along the pier; same-side neighbours are two steps apart.
+pub const CREW_STEP_Y: f32 = 34.0;
 
 /// Which way a crew member casts: even slots off the west side, odd off the east.
 pub fn dock_facing(slot: u8) -> IVec2 {
@@ -808,3 +815,18 @@ pub enum TileAction {
 
 #[derive(Component)]
 pub struct TileMenuButton(pub TileAction);
+
+#[cfg(test)]
+mod crew_layout_tests {
+    use super::*;
+
+    #[test]
+    fn crew_sprites_on_one_side_do_not_overlap() {
+        // Uncles draw 72 px tall; same-side neighbours must clear most of that.
+        for s in 0..2u8 {
+            let gap = crew_offset(s + 2).y - crew_offset(s).y;
+            assert!(gap >= 64.0, "slot {s}: {gap}");
+            assert_eq!(crew_offset(s).x, crew_offset(s + 2).x);
+        }
+    }
+}

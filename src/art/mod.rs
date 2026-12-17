@@ -15,6 +15,7 @@ pub mod pixel;
 pub mod raider;
 pub mod shrimp;
 pub mod tech_icons;
+pub mod staff;
 pub mod terrain;
 pub mod uncles;
 pub mod zara;
@@ -50,6 +51,7 @@ pub struct UiAssets {
     pub tech: HashMap<crate::systems::gameplay::Tech, Handle<Image>>,
     pub pier_icon: Handle<Image>,
     pub lease_icon: Handle<Image>,
+    pub guard_icon: Handle<Image>,
 }
 
 /// Board art shared by every uncle.
@@ -76,11 +78,19 @@ pub struct WorldArt {
     pub turbine_blades: Handle<Image>,
     pub kerimov: Handle<Image>,
     pub launcher: Handle<Image>,
+    /// Zara employees and AzTech guards: two walk frames each.
+    pub staff: HashMap<staff::StaffLook, [Handle<Image>; 2]>,
+    pub guard_post: Handle<Image>,
+    pub hit_spark: Handle<Image>,
 }
 
 impl WorldArt {
     pub fn rod(&self, facing: IVec2, tier: usize) -> Handle<Image> {
         self.rods[&(facing, tier.min(fishing::ROD_TIERS - 1))].clone()
+    }
+
+    pub fn staff_frame(&self, look: staff::StaffLook, frame: usize) -> Handle<Image> {
+        self.staff[&look][frame % 2].clone()
     }
 }
 
@@ -130,6 +140,7 @@ pub fn load_ui_assets(
     };
     let pier_icon = images.add(tech_icons::pier());
     let lease_icon = images.add(tech_icons::lease());
+    let guard_icon = images.add(staff::guard_post());
 
     commands.insert_resource(WorldArt {
         rods: fishing::FACING_ORDER
@@ -154,6 +165,12 @@ pub fn load_ui_assets(
         turbine_blades: images.add(zara::blades()),
         kerimov: images.add(azertech::kerimov()),
         launcher: images.add(azertech::launcher()),
+        staff: staff::StaffLook::ALL
+            .into_iter()
+            .map(|look| (look, staff::frames(look).map(|f| images.add(f))))
+            .collect(),
+        guard_post: images.add(staff::guard_post()),
+        hit_spark: images.add(staff::hit_spark()),
     });
 
     commands.insert_resource(UiAssets {
@@ -179,5 +196,6 @@ pub fn load_ui_assets(
         tech,
         pier_icon,
         lease_icon,
+        guard_icon,
     });
 }

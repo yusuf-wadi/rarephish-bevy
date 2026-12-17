@@ -65,6 +65,12 @@ pub struct SaveGame {
     /// Drone pads fitted with a Skebob Escape Interceptor.
     #[serde(default)]
     pub interceptors: Vec<(usize, usize)>,
+    /// AzTech Guard Posts (each with its guard).
+    #[serde(default)]
+    pub guard_posts: Vec<(usize, usize)>,
+    /// Unix seconds when this was saved, so raids while away can be resolved.
+    #[serde(default)]
+    pub saved_at: Option<u64>,
     /// Lifetime gold, God-Frequency CRT Relics and ascensions.
     #[serde(default)]
     pub progress: crate::resources::Progress,
@@ -204,6 +210,8 @@ pub fn ascension_save(seed: u64, dex: &FishDex, progress: &crate::resources::Pro
         kerimov_at: None,
         launchers: vec![],
         interceptors: vec![],
+        guard_posts: vec![],
+        saved_at: None,
         progress: crate::resources::Progress {
             lifetime_gold: 0,
             relics: progress.relics + progress.relics_on_ascend(),
@@ -255,6 +263,10 @@ pub struct Ascending;
 /// A save read from disk, waiting to be applied this frame.
 #[derive(Resource)]
 pub struct PendingLoad(pub SaveGame);
+
+pub fn unix_now() -> u64 {
+    bevy::utils::SystemTime::now().duration_since(bevy::utils::SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
 
 fn set_status(status_q: &mut Query<&mut Text, With<SaveStatusText>>, message: String, ok: bool) {
     if let Ok(mut t) = status_q.get_single_mut() {
@@ -350,6 +362,8 @@ pub fn save_load_hotkeys(
             kerimov_at: extra.3.iter().find(|s| s.site == crate::systems::gameplay::Site::KerimovHq).map(|s| (s.x, s.y)),
             launchers: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::Launcher).map(|s| (s.x, s.y)).collect(),
             interceptors: extra.7.iter().map(|s| (s.x, s.y)).collect(),
+            saved_at: Some(unix_now()),
+            guard_posts: extra.3.iter().filter(|s| s.site == crate::systems::gameplay::Site::GuardPost).map(|s| (s.x, s.y)).collect(),
             progress: extra.6.clone(),
             docks: docks.clone(),
             research: research.clone(),
@@ -392,12 +406,22 @@ pub fn apply_pending_load(
         ResMut<crate::resources::MarketSite>,
         ResMut<crate::resources::Roads>,
     ),
-    extras_q: Query<Entity, Or<(With<crate::systems::gameplay::Stable>, With<crate::systems::gameplay::Courier>, With<crate::systems::gameplay::RoadTile>)>>,
-    (mut demand, mut ghost, mut progress, ascending): (
+    extras_q: Query<
+        Entity,
+        Or<(
+            With<crate::systems::gameplay::Stable>,
+            With<crate::systems::gameplay::Courier>,
+            With<crate::systems::gameplay::RoadTile>,
+            With<crate::systems::gameplay::ZaraStaff>,
+            With<crate::systems::gameplay::Guard>,
+        )>,
+    >,
+    (mut demand, mut ghost, mut progress, ascending, mut news): (
         ResMut<crate::resources::MarketDemand>,
         ResMut<crate::resources::GhostArmy>,
         ResMut<crate::resources::Progress>,
         Option<Res<Ascending>>,
+        EventWriter<crate::events::NewswireEvent>,
     ),
     (mut docks, mut research, mut selected_dock): (
         ResMut<crate::systems::gameplay::Docks>,
@@ -406,7 +430,32 @@ pub fn apply_pending_load(
     ),
 ) {
     let Some(pending) = pending else { return };
-    let save = pending.0.clone();
+    let mut save = pending.0.clone();
+    // Zara raids that happened while the game was closed, fought by the
+    // defenses that were standing (not on an ascension: that's a new world).
+    let away = if ascending.is_some() { None } else { save.saved_at.map(|t| unix_now().saturating_sub(t) as f32) };
+    let offline = away.map(|secs| {
+        let defenses = crate::systems::gameplay::Defenses {
+            guards: save.guard_posts.len(),
+            launchers: save.launchers.len(),
+            interceptors: save.interceptors.len(),
+        };
+        let mut baskets: Vec<Vec<Fish>> = save.uncles.iter().map(|u| u.basket.clone()).collect();
+        let mut rng = ChaCha8Rng::seed_from_u64(save.seed ^ save.saved_at.unwrap_or(0));
+        let report = crate::systems::gameplay::offline_raids(
+            secs,
+            save.progress.stage(),
+            defenses,
+            &mut baskets,
+            &mut save.market.biomass_tons,
+            &mut rng,
+        );
+        for (u, b) in save.uncles.iter_mut().zip(baskets) {
+            u.basket = b;
+        }
+        save.gold += report.bounty;
+        report
+    });
     commands.remove_resource::<PendingLoad>();
 
     for e in old_q.iter() {
@@ -435,11 +484,16 @@ pub fn apply_pending_load(
     for &(x, y) in &save.launchers {
         crate::systems::gameplay::spawn_site(&mut commands, &world_art, x, y, crate::systems::gameplay::Site::Launcher);
     }
+    for &(x, y) in &save.guard_posts {
+        crate::systems::gameplay::spawn_site(&mut commands, &world_art, x, y, crate::systems::gameplay::Site::GuardPost);
+    }
     *progress = save.progress.clone();
     *docks = save.docks.clone();
     docks.built.resize(DOCK_XS.len(), None);
     *research = save.research.clone();
     selected_dock.0 = None;
+    // Staff raids start over with the usual grace period.
+    commands.insert_resource(crate::systems::gameplay::StaffDirector::default());
     *demand = crate::resources::MarketDemand::default();
     if let Some(walk) = save.demand {
         demand.walk = walk.clamp(DEMAND_MIN, DEMAND_MAX);
@@ -519,7 +573,18 @@ pub fn apply_pending_load(
         set_status(&mut status_q, format!("Ascended · {} God-Frequency relic(s)", save.progress.relics), true);
     } else {
         println!("📂 Loaded {} (seed {})", save_path().display(), save.seed);
-        set_status(&mut status_q, format!("Loaded · day {}", save.day.day_number), true);
+        match offline.filter(|r| r.raids > 0) {
+            Some(report) => {
+                println!("🛍 {}", report.summary());
+                let clean = report.tally.fish_lost == 0 && report.tally.tons_lost < 0.05;
+                news.send(crate::events::NewswireEvent {
+                    text: report.summary(),
+                    color: if clean { palette::GOOD } else { palette::ALERT },
+                });
+                set_status(&mut status_q, format!("Loaded · day {} · {} Zara raids while away", save.day.day_number, report.raids), true);
+            }
+            None => set_status(&mut status_q, format!("Loaded · day {}", save.day.day_number), true),
+        }
     }
 }
 
@@ -564,6 +629,8 @@ mod tests {
             kerimov_at: Some((10, 10)),
             launchers: vec![(11, 11)],
             interceptors: vec![(9, 9)],
+            guard_posts: vec![(12, 9)],
+            saved_at: Some(1_700_000_000),
             progress: crate::resources::Progress { lifetime_gold: 40_000, relics: 2, ascensions: 1 },
             demand: Some(1.4),
             ghost_charge: 0.6,

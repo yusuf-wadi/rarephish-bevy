@@ -17,7 +17,7 @@ pub fn day_night_cycle_system(
 
     // Check if new day started
     if day_night.time_elapsed >= DAY_LENGTH_SECONDS {
-        day_night.time_elapsed = 0.0;
+        day_night.time_elapsed -= DAY_LENGTH_SECONDS;
         day_night.new_day();
         println!("☀️ Day {} begins!", day_night.day_number);
     }
@@ -56,11 +56,8 @@ pub fn update_day_night_ui(
     if let Ok(mut text) = texts.p2().get_single_mut() {
         // How many uncles are out walking to market or back.
         let walking = uncles_q.iter().filter(|u| u.state != UncleState::Fishing).count();
-        let (value, color) = if walking > 0 {
-            (format!("{walking} WALKING"), GOLD)
-        } else {
-            ("OPEN".to_string(), GOOD)
-        };
+        let value = walking.to_string();
+        let color = if walking > 0 { GOLD } else { GOOD };
         if text.sections[0].value != value {
             text.sections[0].value = value;
         }

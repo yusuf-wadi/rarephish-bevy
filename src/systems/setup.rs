@@ -319,12 +319,13 @@ fn spawn_header(root: &mut ChildBuilder, ui: &UiAssets) {
         });
 
         bar.spawn(NodeBundle {
-            style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), margin: UiRect::left(Val::Px(6.0)), ..default() },
+            // Fixed width so the header chips don't shift as the count changes.
+            style: Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), margin: UiRect::left(Val::Px(6.0)), width: Val::Px(88.0), ..default() },
             ..default()
         })
         .with_children(|col| {
-            col.spawn(small_label("FISH MARKET", ui));
-            col.spawn((text("OPEN", &ui.display, 16.0, GOOD), CashOutStatusText));
+            col.spawn(small_label("ON THE ROAD", ui));
+            col.spawn((text("0", &ui.display, 16.0, GOOD), CashOutStatusText));
             col.spawn((text("SEED 0", &ui.body, 9.0, BORDER), SeedText));
         });
     });
@@ -364,6 +365,11 @@ fn spawn_hire_panel(main: &mut ChildBuilder, ui: &UiAssets) {
 /// Wraps the Shrimp Index block; shown once ponds are researched.
 #[derive(Component)]
 pub struct ShrimpIndexPanel;
+
+/// The right-hand dock and basket panel: only the coast scene shows it, so the
+/// R&D board's details column doesn't sit on top of its nameplate and cartridges.
+#[derive(Component)]
+pub struct CoastSidePanel;
 
 pub fn shrimp_panel_visibility(
     research: Res<crate::systems::gameplay::Research>,
@@ -504,7 +510,7 @@ fn spawn_basket_panel(main: &mut ChildBuilder, ui: &UiAssets) {
         padding: UiRect::all(Val::Px(12.0)),
         row_gap: Val::Px(10.0),
         ..default()
-    }), BlocksPointer))
+    }), BlocksPointer, CoastSidePanel))
     .with_children(|side| {
         crate::systems::hud::bevel(side, 3.0, true);
         crate::systems::hud::screws(side);

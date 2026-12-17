@@ -162,10 +162,11 @@ pub fn update_hover_tooltip(
     mut tip_q: Query<(&mut Style, &mut Visibility), With<HoverTooltip>>,
     mut text_q: Query<&mut Text, With<HoverTooltipText>>,
     turbines_q: Query<&super::zara::ZaraTurbine>,
-    docks: Res<super::docks::Docks>,
+    (docks, confirm): (Res<super::docks::Docks>, Res<crate::systems::confirm::PendingConfirm>),
+    staff_q: Query<&super::staff::ZaraStaff>,
 ) {
     let Ok((mut style, mut vis)) = tip_q.get_single_mut() else { return };
-    let hidden = pointer.over_ui || drag.uncle.is_some() || menu.tile.is_some();
+    let hidden = pointer.over_ui || drag.uncle.is_some() || menu.tile.is_some() || confirm.open();
     let (Some(screen), Some(world), Some(tile), false) = (pointer.screen, pointer.world, pointer.tile, hidden) else {
         *vis = Visibility::Hidden;
         return;
@@ -178,13 +179,28 @@ pub fn update_hover_tooltip(
         BuildSelection::DronePad => lines.push(Line(format!("PLACING A SKEBOB DRONE PAD · {DRONE_PAD_COST}g"), palette::GOLD, false)),
         BuildSelection::KerimovHq => lines.push(Line(format!("HIRING SELIM KERIMOV · {KERIMOV_COST}g · Azerbaijan Tech"), palette::GOLD, false)),
         BuildSelection::Launcher => lines.push(Line(format!("PLACING A KHYRSOS RAIL-LAUNCHER · {KHYRSOS_COST}g · Azerbaijan Tech"), palette::GOLD, false)),
+        BuildSelection::GuardPost => lines.push(Line(format!("PLACING AN AZTECH GUARD POST · {GUARD_POST_COST}g"), palette::GOLD, false)),
         _ => {}
     }
 
     let turbine = turbines_q
         .iter()
         .find(|t| (t.pos + Vec2::Y * TILE_SIZE * 0.6).distance(world) <= TURBINE_CLICK_RADIUS);
-    if let Some(t) = turbine {
+    let staff = staff_q
+        .iter()
+        .filter(|s| (s.pos + Vec2::Y * super::staff::STAFF_DRAW.y * 0.5).distance(world) <= STAFF_CLICK_RADIUS)
+        .min_by(|a, b| a.pos.distance(world).total_cmp(&b.pos.distance(world)));
+    if let Some(s) = staff {
+        lines.push(Line(format!("ZARA · {}", s.role.name().to_uppercase()), palette::color(crate::art::palette::RARITY[2]), true));
+        let doing = match s.state {
+            super::staff::StaffState::Approaching => "Walking in to raid".to_string(),
+            super::staff::StaffState::Stealing(_) => "Rummaging · stop them now".to_string(),
+            super::staff::StaffState::Leaving if s.loot.is_some() => format!("Leaving with {}", s.loot.label()),
+            super::staff::StaffState::Leaving => "Leaving empty-handed".to_string(),
+        };
+        lines.push(Line(doing, palette::TEXT_MAIN, false));
+        lines.push(Line(format!("HP {}/{} · click to bonk · +{}g if fired", s.hp, s.max_hp, s.role.bounty()), palette::GOLD, false));
+    } else if let Some(t) = turbine {
         lines.push(Line("ZARA WIND MAXING TURBINE".into(), palette::color(crate::art::palette::RARITY[2]), true));
         lines.push(Line(
             format!("Gale: uncles {:.0}% speed, escapes x{TURBINE_ESCAPE_MULT:.0}", TURBINE_SLOW * 100.0),
@@ -251,7 +267,7 @@ pub fn update_hover_tooltip(
     } else if let Some(i) = super::docks::dock_at_tile(&grid.0, x, y) {
         if docks.is_built(i) {
             let crew = uncles_q.iter().filter(|(_, u)| super::docks::dock_of(u) == Some(i)).count();
-            lines.push(Line(format!("DOCK {} · CREW {crew}/{CREW_MAX}", i + 1), palette::GOLD, true));
+            lines.push(Line(format!("DOCK {} · CREW {crew}/{CREW_MAX}", docks.number(i)), palette::GOLD, true));
             lines.push(Line("Click to see the crew · right-click to hire or set orders".into(), palette::TEXT_MAIN, false));
         } else {
             lines.push(Line(format!("EMPTY DOCK SLOT {}", i + 1), palette::TEXT_MUTED, true));
