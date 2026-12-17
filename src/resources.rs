@@ -36,7 +36,8 @@ pub struct DayNightCycle {
 impl Default for DayNightCycle {
     fn default() -> Self {
         Self {
-            time_elapsed: 0.0,
+            // Runs open at 6 AM: the clock reads its time from time_elapsed.
+            time_elapsed: DAY_START_TIME * DAY_LENGTH_SECONDS,
             day_progress: DAY_START_TIME,  // Start at morning
             day_number: 1,
             is_day: true,
@@ -143,6 +144,8 @@ pub enum BuildSelection {
     KerimovHq,
     /// Build a Khyrsos Mach 2.6 rail-launcher on a steppe tile.
     Launcher,
+    /// Build an AzTech Guard Post on a village plot.
+    GuardPost,
 }
 
 #[derive(Resource)]

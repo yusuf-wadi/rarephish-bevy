@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use crate::components::{
     Fish, MarketTile, MoodMarker, UncleKit, Raider, RodOverlay, SelectedUncleMarker, SelectionBracket, ShrimpPond, TileType, Uncle,
-    UncleBadge, UncleBasket, UncleMood, UncleState, UncleType,
+    TileAction, UncleBadge, UncleBasket, UncleMood, UncleState, UncleType,
 };
 use crate::systems::tilemap::tile_world_pos;
 use crate::art::{fishing, palette, shrimp, UiAssets, WorldArt};
@@ -308,7 +308,7 @@ pub(crate) fn try_build_stable(
         Site::DronePad => {
             super::couriers::spawn_stable(commands, world_art, ui, x, y, CourierKind::Drone);
         }
-        Site::KerimovHq | Site::Launcher => super::azertech::spawn_site(commands, world_art, x, y, site),
+        Site::KerimovHq | Site::Launcher | Site::GuardPost => super::azertech::spawn_site(commands, world_art, x, y, site),
     }
     Ok(())
 }
@@ -345,6 +345,7 @@ pub fn build_unlocked(sel: BuildSelection, research: &super::research::Research)
         BuildSelection::DronePad => research.has(Tech::Drone),
         BuildSelection::KerimovHq => research.has(Tech::Kerimov),
         BuildSelection::Launcher => research.has(Tech::Khyrsos),
+        BuildSelection::GuardPost => true,
     }
 }
 
@@ -353,6 +354,7 @@ pub fn build_unlocked(sel: BuildSelection, research: &super::research::Research)
 /// at its crew (or hire into it with a crew chip armed); or build on a plot
 /// with the chip chosen in the build bar.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 pub fn handle_board_click(
     mouse_button: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
@@ -363,14 +365,19 @@ pub fn handle_board_click(
     (ui, world_art): (Res<UiAssets>, Res<WorldArt>),
     grid: Res<TileGrid>,
     mut game_state: ResMut<GameState>,
-    selected_build: Res<SelectedBuild>,
+    (mut selected_build, mut confirm): (ResMut<SelectedBuild>, ResMut<crate::systems::confirm::PendingConfirm>),
     selected_marker_q: Query<Entity, With<SelectedUncleMarker>>,
-    (raiders_q, turbines_q): (Query<(Entity, &Transform), With<Raider>>, Query<(Entity, &super::zara::ZaraTurbine)>),
-    (mut pond_built, mut bonked, mut woken, mut turbine_hits): (
+    (raiders_q, turbines_q, staff_q): (
+        Query<(Entity, &Transform), With<Raider>>,
+        Query<(Entity, &super::zara::ZaraTurbine)>,
+        Query<(Entity, &super::staff::ZaraStaff)>,
+    ),
+    (mut pond_built, mut bonked, mut woken, mut turbine_hits, mut staff_hits): (
         EventWriter<ShrimpPondBuiltEvent>,
         EventWriter<RaiderBonkedEvent>,
         EventWriter<UncleWokenEvent>,
         EventWriter<TurbineHitEvent>,
+        EventWriter<crate::events::StaffHitEvent>,
     ),
     mut drag: ResMut<UncleDrag>,
     (market_q, lease, stables_q, roads, progress): (
@@ -380,8 +387,8 @@ pub fn handle_board_click(
         Res<crate::resources::Roads>,
         Res<crate::resources::Progress>,
     ),
-    (mut docks, mut selected_dock, research): (
-        ResMut<super::docks::Docks>,
+    (docks, mut selected_dock, research): (
+        Res<super::docks::Docks>,
         ResMut<super::docks::SelectedDock>,
         Res<super::research::Research>,
     ),
@@ -400,6 +407,17 @@ pub fn handle_board_click(
         })
     {
         bonked.send(RaiderBonkedEvent { raider });
+        return;
+    }
+
+    // Zara staff stand on their tile: hit-test their middle. One click, one bonk.
+    if let Some((staff, _)) = staff_q
+        .iter()
+        .map(|(e, s)| (e, (s.pos + Vec2::Y * super::staff::STAFF_DRAW.y * 0.5).distance(world_pos)))
+        .filter(|(_, d)| *d <= STAFF_CLICK_RADIUS)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        staff_hits.send(crate::events::StaffHitEvent { staff, damage: 1 });
         return;
     }
 
@@ -442,15 +460,26 @@ pub fn handle_board_click(
         if docks.is_built(i) {
             selected_dock.0 = Some(i);
         }
-        let _ = match selected_build.0 {
+        // Spends on a dock wait on the confirm pad; the chip disarms either
+        // way, so a second click on the dock just looks at it.
+        let screen = pointer.screen.unwrap_or_default();
+        match selected_build.0 {
             BuildSelection::Uncle(uncle_type) => {
                 let site = super::docks::dock_site(&grid.0, i);
                 let crew = crew_slots(uncles_q.iter().map(|(_, u)| u), site.x as usize, site.y as usize);
-                try_hire(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, &docks, &crew, uncle_type, i, research.rod_tier())
+                if docks.is_built(i) && crew.len() < CREW_MAX {
+                    confirm.ask(TileAction::HireAtDock(i, uncle_type), tile, screen);
+                }
+                selected_build.0 = BuildSelection::None;
             }
-            BuildSelection::Dock => try_build_dock(&mut game_state, &lease, &mut docks, i).map(|_| selected_dock.0 = Some(i)),
-            _ => Ok(()),
-        };
+            BuildSelection::Dock => {
+                if !docks.is_built(i) && super::docks::dock_in_lease(&lease, i) {
+                    confirm.ask(TileAction::BuildDock(i), tile, screen);
+                }
+                selected_build.0 = BuildSelection::None;
+            }
+            _ => {}
+        }
         return;
     }
 
@@ -459,16 +488,17 @@ pub fn handle_board_click(
     }
     let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
     // Wrong terrain, locked land or not enough gold: the click just does nothing.
-    let _ = match selected_build.0 {
+    let placed = match selected_build.0 {
         BuildSelection::ShrimpPond => {
             try_dig_pond(&mut commands, &world_art, &mut game_state, &grid, &lease, taken, x, y, &mut pond_built)
         }
-        BuildSelection::Stable | BuildSelection::DronePad | BuildSelection::KerimovHq | BuildSelection::Launcher => {
+        BuildSelection::Stable | BuildSelection::DronePad | BuildSelection::KerimovHq | BuildSelection::Launcher | BuildSelection::GuardPost => {
             use super::couriers::Site;
             let site = match selected_build.0 {
                 BuildSelection::Stable => Site::Stable,
                 BuildSelection::DronePad => Site::DronePad,
                 BuildSelection::KerimovHq => Site::KerimovHq,
+                BuildSelection::GuardPost => Site::GuardPost,
                 _ => Site::Launcher,
             };
             let hired = stables_q.iter().any(|s| s.site == Site::KerimovHq);
@@ -476,8 +506,12 @@ pub fn handle_board_click(
             try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed)
         }
         // Roads are painted by `paint_roads` while the button is held.
-        _ => Ok(()),
+        _ => Err(BuildRefused::Locked),
     };
+    // One build per arming: press the chip again for another.
+    if placed.is_ok() {
+        selected_build.0 = BuildSelection::None;
+    }
 }
 
 /// Wakes a dozing uncle into a Hustle Surge. False if they weren't dozing.

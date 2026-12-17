@@ -68,10 +68,15 @@ pub fn can_sprint(u: &Uncle) -> bool {
         && u.state != UncleState::Returning
 }
 
-/// L leases the next ring, if there's gold for it.
-pub fn lease_hotkey(keys: Res<ButtonInput<KeyCode>>, mut actions: EventWriter<TileActionEvent>) {
-    if keys.just_pressed(KeyCode::KeyL) {
-        actions.send(TileActionEvent { x: 0, y: 0, action: TileAction::LeaseRing });
+/// L asks to lease the next stretch; the confirm pad takes the yes.
+pub fn lease_hotkey(
+    keys: Res<ButtonInput<KeyCode>>,
+    pointer: Res<Pointer>,
+    lease: Res<LandLease>,
+    mut confirm: ResMut<crate::systems::confirm::PendingConfirm>,
+) {
+    if keys.just_pressed(KeyCode::KeyL) && lease.next_cost().is_some() {
+        confirm.ask(TileAction::LeaseRing, UVec2::ZERO, pointer.screen.unwrap_or(Vec2::new(700.0, 450.0)));
     }
 }
 
@@ -211,6 +216,15 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
                 )],
             )
         }
+        Some(Site::GuardPost) => {
+            return (
+                "AZTECH GUARD POST".into(),
+                vec![
+                    Entry(format!("Guard fights Zara staff within {GUARD_RANGE_TILES} tiles"), String::new(), None),
+                    Entry(format!("{GUARD_DAMAGE} hit every {GUARD_HIT_SECONDS}s"), String::new(), None),
+                ],
+            )
+        }
         Some(Site::Launcher) => {
             return (
                 "KHYRSOS MACH 2.6 RAIL-LAUNCHER".into(),
@@ -303,7 +317,7 @@ fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
         } else {
             vec![Entry("Lease this stretch first".into(), String::new(), None)]
         };
-        return (format!("DOCK SLOT {}", i + 1), list);
+        return ("NEW DOCK".into(), list);
     }
     let crew = ctx.uncles.iter().filter(|(_, u)| crate::systems::gameplay::dock_of(u) == Some(i)).count();
     let mut list: Vec<Entry> = if crew < CREW_MAX {
@@ -325,7 +339,7 @@ fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
     } else {
         list.push(Entry("Standing orders".into(), "R&D".into(), None));
     }
-    (format!("DOCK {} · CREW {crew}/{CREW_MAX}", i + 1), list)
+    (format!("DOCK {} · CREW {crew}/{CREW_MAX}", ctx.docks.number(i)), list)
 }
 
 fn short(u: UncleType) -> &'static str {
@@ -395,7 +409,7 @@ pub fn rebuild_tile_menu(
         interceptor_here: icpt_q.iter().any(|s| s.x == x && s.y == y),
         site_here: stables_q
             .iter()
-            .find(|s| s.x == x && s.y == y && s.site.late_game())
+            .find(|s| s.x == x && s.y == y && (s.site.late_game() || s.site == Site::GuardPost))
             .map(|s| s.site),
         kerimov_hired: stables_q.iter().any(|s| s.site == Site::KerimovHq),
         docks: &docks,
@@ -649,12 +663,13 @@ pub fn apply_tile_actions(
                 let taken = tile_taken(uncles_q.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y);
                 let hired = stables_q.iter().any(|s| s.site == Site::KerimovHq);
                 let tech = match site {
-                    Site::Stable => crate::systems::gameplay::Tech::Horse,
-                    Site::DronePad => crate::systems::gameplay::Tech::Drone,
-                    Site::KerimovHq => crate::systems::gameplay::Tech::Kerimov,
-                    Site::Launcher => crate::systems::gameplay::Tech::Khyrsos,
+                    Site::Stable => Some(crate::systems::gameplay::Tech::Horse),
+                    Site::DronePad => Some(crate::systems::gameplay::Tech::Drone),
+                    Site::KerimovHq => Some(crate::systems::gameplay::Tech::Kerimov),
+                    Site::Launcher => Some(crate::systems::gameplay::Tech::Khyrsos),
+                    Site::GuardPost => None, // placed from the build bar
                 };
-                let allowed = crate::systems::gameplay::site_allowed(site, &progress, hired) && research.has(tech);
+                let allowed = crate::systems::gameplay::site_allowed(site, &progress, hired) && tech.map_or(true, |t| research.has(t));
                 let _ = try_build_stable(&mut commands, &ui, &world_art, &mut game_state, &grid, &lease, taken, x, y, site, allowed);
             }
             TileAction::Interceptor => {

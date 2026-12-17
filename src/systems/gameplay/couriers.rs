@@ -30,6 +30,8 @@ pub enum Site {
     DronePad,
     KerimovHq,
     Launcher,
+    /// AzTech Guard Post: one guard who fights Zara staff nearby.
+    GuardPost,
 }
 
 impl Site {
@@ -39,6 +41,7 @@ impl Site {
             Site::DronePad => DRONE_PAD_COST,
             Site::KerimovHq => KERIMOV_COST,
             Site::Launcher => KHYRSOS_COST,
+            Site::GuardPost => GUARD_POST_COST,
         }
     }
 

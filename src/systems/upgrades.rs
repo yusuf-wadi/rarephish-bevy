@@ -196,12 +196,20 @@ pub fn spawn_upgrades(mut commands: Commands, ui: Res<UiAssets>) {
 }
 
 /// Shows the board on the R&D tab.
-pub fn upgrades_visibility(active: Res<ActiveTab>, mut root: Query<&mut Visibility, With<UpgradesRoot>>) {
+pub fn upgrades_visibility(
+    active: Res<ActiveTab>,
+    mut root: Query<&mut Visibility, With<UpgradesRoot>>,
+    mut side: Query<&mut Visibility, (With<crate::systems::setup::CoastSidePanel>, Without<UpgradesRoot>)>,
+) {
     if !active.is_changed() {
         return;
     }
+    let open = active.0 == Tab::Upgrades;
     for mut v in root.iter_mut() {
-        *v = if active.0 == Tab::Upgrades { Visibility::Visible } else { Visibility::Hidden };
+        *v = if open { Visibility::Visible } else { Visibility::Hidden };
+    }
+    for mut v in side.iter_mut() {
+        *v = if open { Visibility::Hidden } else { Visibility::Inherited };
     }
 }
 
@@ -228,7 +236,7 @@ pub fn upgrades_visuals(
     for (chip, interaction, children, mut border, mut bg) in chips.iter_mut() {
         let state = research.state(chip.0, &progress);
         let cost = def(chip.0).cost;
-        let focused = focus.0 == Some(chip.0) || *interaction == Interaction::Hovered;
+        let focused = focus.0.unwrap_or(Tech::BaitTin) == chip.0 || *interaction == Interaction::Hovered;
         let (b, fill, alpha, note, note_color) = match state {
             ChipState::Owned => (C_PHOS, C_DEEP, 1.0, "OK".to_string(), C_PHOS),
             ChipState::Next => (C_AMBER, palette::color(AZ_AMBER_GHOST), 1.0, short_gold(cost), if game_state.gold >= cost { C_AMBER } else { C_RED }),
@@ -269,7 +277,9 @@ pub fn short_gold(g: u32) -> String {
     }
 }
 
-/// Hover or click a chip to focus it; the buy key researches the focused chip.
+/// Click a chip to focus it; the buy key researches the focused chip. Hover
+/// doesn't move the focus, so the way across the board to the buy key can't
+/// swap the chip you meant to buy.
 pub fn upgrades_input(
     chips: Query<(&Interaction, &TechChip), Changed<Interaction>>,
     keys: Query<(&Interaction, &BuyKey), Changed<Interaction>>,
@@ -279,7 +289,7 @@ pub fn upgrades_input(
     mut game_state: ResMut<GameState>,
 ) {
     for (interaction, chip) in chips.iter() {
-        if matches!(interaction, Interaction::Pressed | Interaction::Hovered) && focus.0 != Some(chip.0) {
+        if *interaction == Interaction::Pressed && focus.0 != Some(chip.0) {
             focus.0 = Some(chip.0);
         }
     }
@@ -301,18 +311,24 @@ pub fn upgrades_details(
     game_state: Res<GameState>,
     active: Res<ActiveTab>,
     panel: Query<Entity, With<DetailsPanel>>,
+    mut shown: Local<Option<(Tech, ChipState, bool, usize)>>,
 ) {
     if active.0 != Tab::Upgrades {
+        *shown = None;
         return;
     }
-    if !(focus.is_changed() || research.is_changed() || progress.is_changed() || active.is_changed() || game_state.is_changed()) {
-        return;
-    }
-    let Ok(panel) = panel.get_single() else { return };
-    commands.entity(panel).despawn_descendants();
     let tech = focus.0.unwrap_or(Tech::BaitTin);
     let d = def(tech);
     let state = research.state(tech, &progress);
+    // Rebuild only when what the panel says changes, not on every gold tick:
+    // a buy key respawned each frame could miss the press.
+    let now = (tech, state, game_state.gold >= d.cost, progress.stage());
+    if *shown == Some(now) {
+        return;
+    }
+    *shown = Some(now);
+    let Ok(panel) = panel.get_single() else { return };
+    commands.entity(panel).despawn_descendants();
     commands.entity(panel).with_children(|p| {
         // Nameplate.
         p.spawn(NodeBundle {

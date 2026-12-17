@@ -63,8 +63,10 @@ pub fn setup_catch_feed(mut commands: Commands, mut images: ResMut<Assets<Image>
         NodeBundle {
             style: Style {
                 position_type: PositionType::Absolute,
+                // Top right, over open sea: the village and its buildings
+                // along the bottom of the board stay clear.
                 right: Val::Px(1400.0 - view.max.x + 10.0),
-                bottom: Val::Px(900.0 - view.max.y + 10.0),
+                top: Val::Px(view.min.y + 10.0),
                 width: Val::Px(460.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::FlexEnd,
@@ -96,6 +98,7 @@ pub fn feed_catch_events(
     mut escaped: EventReader<FishEscapedEvent>,
     mut sold: EventReader<CashOutEvent>,
     uncles_q: Query<&Uncle>,
+    mut news: EventReader<crate::events::NewswireEvent>,
 ) {
     let Ok(feed) = feed_q.get_single() else { return };
     let new_sigs: Vec<String> = discovered.read().map(|d| d.fish.signature.clone()).collect();
@@ -113,6 +116,9 @@ pub fn feed_catch_events(
     }
     for ev in sold.read() {
         add.push((format!("Sold {} fish for {}g", ev.fish_count, ev.gold_earned), palette::GOLD));
+    }
+    for ev in news.read() {
+        add.push((ev.text.clone(), ev.color));
     }
     if add.is_empty() {
         return;

@@ -245,8 +245,7 @@ impl Category {
             Category::Crew => UncleType::ALL.iter().map(|&u| BuildItem::Hire(u)).collect(),
             Category::Docks => vec![BuildItem::Dock, BuildItem::Lease],
             Category::Village => vec![BuildItem::Pond, BuildItem::Road, BuildItem::Stable, BuildItem::DronePad],
-            // Defense tools come with the raid rework; the click-bonk needs no tool.
-            Category::Defense => vec![],
+            Category::Defense => vec![BuildItem::GuardPost],
             Category::AzTech => vec![BuildItem::Kerimov, BuildItem::Launcher],
         }
     }
@@ -266,6 +265,7 @@ pub enum BuildItem {
     DronePad,
     Kerimov,
     Launcher,
+    GuardPost,
 }
 
 impl BuildItem {
@@ -280,6 +280,7 @@ impl BuildItem {
             BuildItem::DronePad => BuildSelection::DronePad,
             BuildItem::Kerimov => BuildSelection::KerimovHq,
             BuildItem::Launcher => BuildSelection::Launcher,
+            BuildItem::GuardPost => BuildSelection::GuardPost,
         })
     }
 
@@ -312,6 +313,7 @@ impl BuildItem {
             BuildItem::DronePad => "DRONE PAD",
             BuildItem::Kerimov => "KERIMOV HQ",
             BuildItem::Launcher => "KHYRSOS",
+            BuildItem::GuardPost => "GUARD POST",
         }
     }
 
@@ -326,6 +328,7 @@ impl BuildItem {
             BuildItem::DronePad => DRONE_PAD_COST,
             BuildItem::Kerimov => KERIMOV_COST,
             BuildItem::Launcher => KHYRSOS_COST,
+            BuildItem::GuardPost => GUARD_POST_COST,
         })
     }
 
@@ -334,6 +337,7 @@ impl BuildItem {
             BuildItem::Hire(u) => ui.uncle(u),
             BuildItem::Dock => ui.pier_icon.clone(),
             BuildItem::Lease => ui.lease_icon.clone(),
+            BuildItem::GuardPost => ui.guard_icon.clone(),
             other => ui.tech[&other.tech().unwrap()].clone(),
         }
     }
@@ -393,9 +397,6 @@ pub fn build_bar_system(
     commands.entity(grid).despawn_descendants();
     let items = category.0.items();
     commands.entity(grid).with_children(|g| {
-        if items.is_empty() {
-            g.spawn(text("Raids are bonked by hand for now.", &ui.body, 11.0, C_PHOS));
-        }
         if category.0 == Category::AzTech && !progress.azertech() {
             g.spawn(text("Opens at stage 4", &ui.lcd, 18.0, C_RED));
         }
@@ -438,11 +439,11 @@ pub fn build_chip_press(
     chips: Query<(&Interaction, &BuildChip), Changed<Interaction>>,
     mut selected: ResMut<SelectedBuild>,
     research: Res<Research>,
-    mut actions: EventWriter<TileActionEvent>,
     mut active: ResMut<ActiveTab>,
     mut upgrade_focus: ResMut<crate::systems::upgrades::UpgradeFocus>,
     keys: Res<ButtonInput<KeyCode>>,
     menu: Res<TileMenu>,
+    (pointer, lease, mut confirm): (Res<crate::resources::Pointer>, Res<LandLease>, ResMut<crate::systems::confirm::PendingConfirm>),
 ) {
     for (interaction, chip) in chips.iter() {
         if *interaction != Interaction::Pressed {
@@ -457,7 +458,9 @@ pub fn build_chip_press(
             Some(sel) if selected.0 == sel => selected.0 = BuildSelection::None,
             Some(sel) => selected.0 = sel,
             None => {
-                actions.send(TileActionEvent { x: 0, y: 0, action: TileAction::LeaseRing });
+                if lease.next_cost().is_some() {
+                    confirm.ask(TileAction::LeaseRing, UVec2::ZERO, pointer.screen.unwrap_or(Vec2::new(700.0, 450.0)));
+                }
             }
         }
     }
@@ -619,7 +622,7 @@ pub fn update_dock_panel(
     }
     let Some(i) = selected_dock.0 else { return };
     if let Ok(mut t) = title_q.get_single_mut() {
-        t.sections[0].value = format!("DOCK {}", i + 1);
+        t.sections[0].value = format!("DOCK {}", docks.number(i));
     }
     let crew: Vec<(&Uncle, bool)> = uncles_q.iter().filter(|(u, _)| dock_of(u) == Some(i)).collect();
     for (slot, children, mut border, mut bg) in slots.iter_mut() {
@@ -689,13 +692,14 @@ pub fn dock_panel_buttons(
     sell: Query<&Interaction, (Changed<Interaction>, With<OrderSellButton>)>,
     hold: Query<&Interaction, (Changed<Interaction>, With<OrderHoldButton>)>,
     selected_dock: Res<SelectedDock>,
-    selected_build: Res<SelectedBuild>,
+    mut selected_build: ResMut<SelectedBuild>,
     uncles_q: Query<(Entity, &Uncle)>,
     marked: Query<Entity, With<SelectedUncleMarker>>,
     mut actions: EventWriter<TileActionEvent>,
     research: Res<Research>,
     mut active: ResMut<ActiveTab>,
     mut focus: ResMut<crate::systems::upgrades::UpgradeFocus>,
+    (pointer, mut confirm): (Res<crate::resources::Pointer>, ResMut<crate::systems::confirm::PendingConfirm>),
 ) {
     let Some(i) = selected_dock.0 else { return };
     for (interaction, slot) in slots.iter() {
@@ -712,7 +716,9 @@ pub fn dock_panel_buttons(
                 BuildSelection::Uncle(u) => u,
                 _ => UncleType::Mongolian,
             };
-            actions.send(TileActionEvent { x: 0, y: 0, action: TileAction::HireAtDock(i, who) });
+            // An empty cartridge asks before it hires.
+            confirm.ask(TileAction::HireAtDock(i, who), UVec2::ZERO, pointer.screen.unwrap_or(Vec2::new(1230.0, 200.0)));
+            selected_build.0 = BuildSelection::None;
         }
     }
     let sell_pressed = sell.iter().any(|i| *i == Interaction::Pressed);

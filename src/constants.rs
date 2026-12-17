@@ -196,8 +196,8 @@ pub const DRAG_THRESHOLD_PX: f32 = 12.0;
 
 // === Catch feed and halos (Sprint 3) ===
 /// Lines in the bottom-right catch feed, and how long each stays.
-pub const FEED_LINES: usize = 6;
-pub const FEED_SECONDS: f32 = 9.0;
+pub const FEED_LINES: usize = 4;
+pub const FEED_SECONDS: f32 = 6.0;
 
 // === Couriers, roads and boots (Sprint 4) ===
 /// A 5G Horse runs this many times an uncle's base walking speed, on land only.
@@ -279,3 +279,32 @@ pub const RELIC_SALE_BONUS: f32 = 0.10;
 pub const RELIC_LUCK: f32 = 0.25;
 /// Seconds to press P again to confirm the ascension.
 pub const ASCEND_CONFIRM_SECONDS: f32 = 3.0;
+
+// === Zara employees (walk in from Dimension Z to raid) ===
+/// Quiet time before the first Zara staff raid of a run.
+pub const STAFF_FIRST_SECONDS: f32 = 150.0;
+/// Seconds between raids at each lore stage (halved in a Wind Maxing Storm).
+pub const STAFF_WAVE_GAP: [f32; 5] = [95.0, 75.0, 60.0, 50.0, 42.0];
+/// Staff per raid at each lore stage.
+pub const STAFF_WAVE_SIZE: [usize; 5] = [1, 2, 3, 4, 5];
+/// Extra hit points per lore stage (+35% each).
+pub const STAFF_HP_PER_STAGE: f32 = 0.35;
+/// Time staff spend rummaging at a basket or pond: the window to stop them.
+pub const STAFF_STEAL_SECONDS: f32 = 2.2;
+pub const STAFF_CLICK_RADIUS: f32 = 26.0;
+/// Floor Managers hurry staff within this many tiles.
+pub const MANAGER_AURA_TILES: f32 = 3.0;
+pub const MANAGER_HURRY: f32 = 1.3;
+/// Shrimp a Visual Merchandiser carts off, before stage scaling (+25% a stage).
+pub const MERCH_POND_TONS: f32 = 10.0;
+/// AzTech Guard Post: one guard who walks out to fight staff near the post.
+pub const GUARD_POST_COST: u32 = 450;
+pub const GUARD_RANGE_TILES: f32 = 7.0; // village plots sit 4+ rows from the docks
+pub const GUARD_SPEED: f32 = 95.0;
+pub const GUARD_HIT_SECONDS: f32 = 0.7;
+pub const GUARD_DAMAGE: u32 = 1;
+/// Khyrsos rail-launchers fire a slug at staff in range on their own recharge.
+pub const LAUNCHER_ZAP_DAMAGE: u32 = 5;
+pub const LAUNCHER_ZAP_COOLDOWN: f32 = 3.0;
+/// Raids resolved for time away are capped at this much absence.
+pub const OFFLINE_CAP_SECONDS: f32 = 8.0 * 3600.0;

@@ -79,6 +79,8 @@ fn main() {
         .init_resource::<systems::hud::ActiveTab>()
         .init_resource::<systems::hud::BuildCategory>()
         .init_resource::<systems::upgrades::UpgradeFocus>()
+        .init_resource::<gameplay::StaffDirector>()
+        .init_resource::<systems::confirm::PendingConfirm>()
         .configure_sets(
             Update,
             (
@@ -95,7 +97,7 @@ fn main() {
         .add_systems(Startup, catch_feed::setup_catch_feed)
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
         // Pointer state is read by every input system, after UI focus is known.
-        .add_systems(PreUpdate, (camera::sync_world_viewport, gameplay::update_pointer).chain().after(bevy::ui::UiSystem::Focus))
+        .add_systems(PreUpdate, (camera::sync_world_viewport, gameplay::update_pointer, systems::confirm::confirm_input, systems::confirm::gate_board_keys).chain().after(bevy::ui::UiSystem::Focus))
         .add_systems(Update, camera::camera_controls.in_set(GameSet::Input))
         .add_systems(Update, (
             (
@@ -139,6 +141,8 @@ fn main() {
             gameplay::market_demand_system,
             (gameplay::sync_kerimov_aura, gameplay::tick_azertech),
             (gameplay::apply_dock_orders, gameplay::hold_rares_system),
+            (gameplay::staff_director_system, gameplay::staff_movement_system, gameplay::guard_system, gameplay::staff_defenses).chain(),
+            gameplay::raid_report_system,
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -146,6 +150,7 @@ fn main() {
                 gameplay::cash_out_all_uncles,
                 gameplay::update_fishdex_system,
                 gameplay::handle_raider_bonks,
+                gameplay::apply_staff_hits,
                 tile_menu::apply_tile_actions,
                 gameplay::handle_turbine_hits,
                 gameplay::ghost_charge_system,
@@ -196,12 +201,14 @@ fn main() {
             systems::upgrades::upgrades_visibility,
             systems::upgrades::upgrades_visuals,
             systems::upgrades::upgrades_details,
+            (gameplay::staff_visuals, gameplay::guard_facing),
         ).in_set(GameSet::UiSync))
         .add_systems(Update, (
             systems::hud::build_bar_system,
             systems::hud::build_chip_visuals,
             systems::hud::update_dock_panel,
             systems::hud::tab_visuals,
+            systems::confirm::sync_confirm,
         ).in_set(GameSet::UiSync))
         .run();
 }

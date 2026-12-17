@@ -124,6 +124,20 @@ pub struct RaiderBonkedEvent {
     pub raider: Entity,
 }
 
+/// Damage to a Zara employee, from a click, a guard, a launcher or the Ghost Army.
+#[derive(Event, Clone, Debug)]
+pub struct StaffHitEvent {
+    pub staff: Entity,
+    pub damage: u32,
+}
+
+/// One line for the AzTech Newswire (the feed in the board's corner).
+#[derive(Event, Clone, Debug)]
+pub struct NewswireEvent {
+    pub text: String,
+    pub color: Color,
+}
+
 /// A raider got its loot home.
 #[derive(Event, Clone, Debug)]
 pub struct RaiderEscapedEvent {
@@ -183,6 +197,8 @@ impl Plugin for GameEventsPlugin {
             .add_event::<RaidStartedEvent>()
             .add_event::<RaiderBonkedEvent>()
             .add_event::<RaiderEscapedEvent>()
+            .add_event::<StaffHitEvent>()
+            .add_event::<NewswireEvent>()
             .add_event::<UncleWokenEvent>()
             .add_event::<UncleDozedEvent>()
             .add_event::<HaulDispatchedEvent>()
