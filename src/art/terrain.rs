@@ -64,14 +64,14 @@ pub fn render_board(tiles: &[Vec<TileType>], seed: u64) -> Canvas {
                     for y in 0..n {
                         for x in 0..n {
                             let rgb = if shallow {
-                                pick(&mut rng, &SHALLOW[..2], &[0.12, 0.88])
+                                pick(&mut rng, &SEA_SHALLOW[..2], &[0.12, 0.88])
                             } else {
-                                pick(&mut rng, &DEEP, &[0.08, 0.84, 0.08])
+                                pick(&mut rng, &SEA_DEEP, &[0.08, 0.84, 0.08])
                             };
                             put(&mut c, x, y, rgb);
                         }
                     }
-                    let glint = if shallow { SHALLOW[2] } else { DEEP[2] };
+                    let glint = if shallow { SEA_SHALLOW[2] } else { SEA_DEEP[2] };
                     for _ in 0..2 {
                         let (gx, gy) = (rng.gen_range(2..n - 6), rng.gen_range(3..n - 3));
                         for k in 0..3 {
@@ -80,49 +80,58 @@ pub fn render_board(tiles: &[Vec<TileType>], seed: u64) -> Canvas {
                     }
                 }
                 TileType::CoastalLand => {
+                    // Shore flats: pale ground, grey-olive tufts, now and then red saltwort.
                     for y in 0..n {
                         for x in 0..n {
-                            let rgb = pick(&mut rng, &GRASS[1..3], &[0.12, 0.88]);
+                            let rgb = pick(&mut rng, &SCRUB[1..3], &[0.55, 0.45]);
                             put(&mut c, x, y, rgb);
                         }
                     }
-                    for _ in 0..4 {
-                        let (gx, gy) = (rng.gen_range(0..n), rng.gen_range(1..n));
-                        put(&mut c, gx, gy, GRASS[3]);
-                        put(&mut c, gx, gy - 1, GRASS[2]);
-                    }
                     for _ in 0..3 {
-                        let (gx, gy) = (rng.gen_range(0..n), rng.gen_range(0..n));
-                        put(&mut c, gx, gy, GRASS[0]);
+                        let (gx, gy) = (rng.gen_range(1..n - 1), rng.gen_range(2..n));
+                        put(&mut c, gx, gy - 1, SCRUB[3]);
+                        put(&mut c, gx - 1, gy - 1, SCRUB[3]);
+                        put(&mut c, gx + 1, gy - 1, SCRUB[3]);
+                        put(&mut c, gx, gy - 2, SCRUB[3]);
+                        put(&mut c, gx, gy, SCRUB[0]);
                     }
-                    if rng.gen::<f32>() < 0.3 {
-                        let flower = [SAFFRON, FOAM, [0xe0, 0x8a, 0xa0]][rng.gen_range(0..3)];
-                        put(&mut c, rng.gen_range(3..n - 3), rng.gen_range(3..n - 3), flower);
+                    if rng.gen::<f32>() < 0.25 {
+                        let (sx, sy) = (rng.gen_range(2..n - 2), rng.gen_range(2..n - 2));
+                        put(&mut c, sx, sy, SALTWORT);
+                        put(&mut c, sx + 1, sy, SALTWORT);
                     }
                 }
                 TileType::InlandLand => {
+                    // Limestone semi-desert: ochre-beige ground, hairline cracks,
+                    // pale stones and the odd wormwood tuft.
                     for y in 0..n {
                         for x in 0..n {
-                            let rgb = pick(&mut rng, &STEPPE[1..3], &[0.15, 0.85]);
+                            let rgb = pick(&mut rng, &LIMESTONE[1..3], &[0.5, 0.5]);
                             put(&mut c, x, y, rgb);
                         }
                     }
-                    for _ in 0..4 {
-                        let (gx, gy) = (rng.gen_range(1..n - 1), rng.gen_range(3..n));
-                        put(&mut c, gx, gy - 1, STEPPE[0]);
-                        put(&mut c, gx, gy - 2, STEPPE[0]);
-                        put(&mut c, gx - 1, gy - 1, STEPPE[0]);
-                        put(&mut c, gx + 1, gy - 2, STEPPE[3]);
-                    }
-                    if rng.gen::<f32>() < 0.4 {
-                        let (rx, ry) = (rng.gen_range(3..n - 5), rng.gen_range(4..n - 4));
-                        for k in 0..3 {
-                            put(&mut c, rx + k, ry, [0x7a, 0x6a, 0x70]);
-                            put(&mut c, rx + k, ry + 1, [0x7a, 0x6a, 0x70]);
-                            put(&mut c, rx + k, ry + 2, STEPPE[0]);
+                    if rng.gen::<f32>() < 0.35 {
+                        let (mut cx, cy) = (rng.gen_range(1..n - 6), rng.gen_range(2..n - 2));
+                        let mut y = cy;
+                        for _ in 0..5 {
+                            put(&mut c, cx, y, LIMESTONE[0]);
+                            cx += 1;
+                            y = (y + rng.gen_range(-1..=1)).clamp(0, n - 1);
                         }
-                        put(&mut c, rx, ry, TEXT[1]);
-                        put(&mut c, rx + 1, ry, TEXT[1]);
+                    }
+                    for _ in 0..2 {
+                        let (gx, gy) = (rng.gen_range(1..n - 2), rng.gen_range(1..n - 1));
+                        put(&mut c, gx, gy, LIMESTONE[3]);
+                        put(&mut c, gx + 1, gy, LIMESTONE[3]);
+                        put(&mut c, gx, gy + 1, LIMESTONE[0]);
+                        put(&mut c, gx + 1, gy + 1, LIMESTONE[0]);
+                    }
+                    if rng.gen::<f32>() < 0.3 {
+                        let (gx, gy) = (rng.gen_range(1..n - 1), rng.gen_range(2..n));
+                        put(&mut c, gx, gy - 1, SCRUB[3]);
+                        put(&mut c, gx - 1, gy - 1, SCRUB[3]);
+                        put(&mut c, gx + 1, gy - 1, SCRUB[3]);
+                        put(&mut c, gx, gy, SCRUB[0]);
                     }
                 }
             }
@@ -148,16 +157,16 @@ pub fn render_board(tiles: &[Vec<TileType>], seed: u64) -> Canvas {
                 if best <= FOAM_PX {
                     c.set(x, y, FOAM, 255);
                 } else if best <= GLINT_PX && rng.gen::<bool>() {
-                    c.set(x, y, SHALLOW[2], 255);
+                    c.set(x, y, SEA_SHALLOW[2], 255);
                 }
             } else {
                 let coastal = tile_at(x / TILE_PX as i32, y / TILE_PX as i32) == Some(TileType::CoastalLand);
                 if best <= WET_SAND_PX {
-                    c.set(x, y, SAND[0], 255);
+                    c.set(x, y, SHELL_SAND[0], 255);
                 } else if best <= BEACH_PX {
-                    c.set(x, y, pick(&mut rng, &SAND[1..4], &[0.15, 0.7, 0.15]), 255);
+                    c.set(x, y, pick(&mut rng, &SHELL_SAND[1..4], &[0.15, 0.7, 0.15]), 255);
                 } else if coastal && best <= BEACH_PX + 1.0 {
-                    c.set(x, y, GRASS[0], 255);
+                    c.set(x, y, SCRUB[3], 255);
                 }
             }
         }
@@ -189,11 +198,11 @@ mod tests {
     fn beach_and_foam_hug_the_shore() {
         let c = render_board(&sample(), 1);
         // Pixel right at the water edge on the land side is wet sand.
-        assert_eq!(&c.get(16, 8)[..3], &SAND[0]);
+        assert_eq!(&c.get(16, 8)[..3], &SHELL_SAND[0]);
         // Pixel right at the edge on the water side is foam.
         assert_eq!(&c.get(15, 8)[..3], &FOAM);
         // Far inland stays steppe-colored (no sand).
         let p = c.get(40, 8);
-        assert!(!SAND.iter().any(|s| s == &p[..3]));
+        assert!(!SHELL_SAND.iter().any(|s| s == &p[..3]));
     }
 }

@@ -53,6 +53,9 @@ pub struct Uncle {
     pub auto: AutoDispatch,
     /// Your own uncle: fishes only when you cast and reel by hand.
     pub hand: bool,
+    /// An uncommon-or-better fish on the line, and the seconds left before
+    /// this uncle tries to land it alone (you can take over the reel first).
+    pub hooked: Option<(Fish, f32)>,
 }
 
 /// Auto-Dispatch: when an uncle sends their own haul, set from the tile menu.
@@ -702,9 +705,6 @@ pub struct LoreTitleText;
 pub struct LoreDetailText;
 #[derive(Component)]
 pub struct LoreBarFill;
-/// Weather wash over the board during some lore events.
-#[derive(Component)]
-pub struct LoreTint;
 /// "Saved" / "Loaded" line in the hire panel.
 #[derive(Component)]
 pub struct SaveStatusText;

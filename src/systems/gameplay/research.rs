@@ -111,17 +111,17 @@ macro_rules! tech {
 /// The whole board, lane by lane, left to right within each lane.
 pub const TECHS: &[TechDef] = &[
     tech!(CaneRod, Gear, 0, "CANE ROD", 0, Base, ["Plain old fishing"], []),
-    tech!(BaitTin, Gear, 1, "BAIT TIN", 120, Buy, ["Catch +10%"], []),
-    tech!(FiberglassRod, Gear, 2, "FIBERGLASS ROD", 700, Buy, ["Rare parts +25% luck"], []),
-    tech!(CrtBasket, Gear, 4, "CRT BASKET", 1500, Buy, ["Unlocks CRT-Stasis Baskets", "Fish age at half speed"], ["350g per uncle"]),
-    tech!(FiberOpticRod, Gear, 6, "FIBER-OPTIC ROD", 6000, Buy, ["Catch +25%", "Rare parts +25% luck"], []),
+    tech!(BaitTin, Gear, 1, "BAIT TIN", 120, Buy, ["Catch +10%", "Auto-reel +15%"], []),
+    tech!(FiberglassRod, Gear, 2, "FIBERGLASS ROD", 700, Buy, ["Rare parts +25% luck", "Auto-reel +15%"], []),
+    tech!(CrtBasket, Gear, 4, "CRT BASKET", 1500, Buy, ["Unlocks CRT-Stasis Baskets", "Fish age at half speed", "Auto-reel +15%"], ["350g per uncle"]),
+    tech!(FiberOpticRod, Gear, 6, "FIBER-OPTIC ROD", 6000, Buy, ["Catch +25%", "Rare parts +25% luck", "Auto-reel +15%"], []),
     tech!(GearAgartha, Gear, 8, "?", 0, Mystery, [], []),
     tech!(RowingSkiff, Fleet, 0, "ROWING SKIFF", 0, Base, ["Oars and a tarp"], []),
     tech!(Outboard, Fleet, 2, "OUTBOARD", 600, Buy, ["Ships sail +50%"], []),
     tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Buy, ["Fishing hauls x2"], []),
     tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Buy, ["Sonar range +3", "Fishing hauls x1.5"], []),
     tech!(FleetAgartha, Fleet, 8, "?", 0, Mystery, [], []),
-    tech!(FootUncle, Crew, 0, "HIRED HANDS", 60, Buy, ["Hire uncles who fish on their own"], ["No perfect-reel bonus"]),
+    tech!(FootUncle, Crew, 0, "HIRED HANDS", 250, Buy, ["Hire uncles who fish on their own"], ["No perfect-reel bonus"]),
     tech!(Boots, Crew, 1, "FISHING BOOTS", 100, Buy, ["Unlocks boots: walk +25% a level"], []),
     tech!(Horse, Crew, 2, "5G HORSE", 500, Buy, ["Unlocks stables", "Horses fetch hauls"], ["Land only"]),
     tech!(Drone, Crew, 4, "SKEBOB DRONE", 1200, Buy, ["Unlocks drone pads", "Flies straight to market"], ["Half speed in storms"]),
@@ -221,6 +221,12 @@ impl Research {
             m *= 1.25;
         }
         m
+    }
+
+    /// Hired uncles' reel skill from the gear lane: each chip closes 15% of
+    /// the gap to a sure landing on uncommon-and-rarer bites.
+    pub fn auto_reel(&self) -> f32 {
+        [Tech::BaitTin, Tech::FiberglassRod, Tech::CrtBasket, Tech::FiberOpticRod].iter().filter(|&&t| self.has(t)).count() as f32 * 0.15
     }
 
     /// Part luck from the gear lane.

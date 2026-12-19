@@ -26,7 +26,8 @@ pub fn uncle_fishing_system(
     for (entity, mut uncle) in uncles_q.iter_mut() {
         // Full baskets and uncles on the road to market don't fish.
         // Sleeping uncles don't either.
-        if uncle.hand || uncle.basket.is_full() || uncle.state != UncleState::Fishing || uncle.mood.is_asleep() {
+        // A fish on the hook holds the line until it's landed or lost.
+        if uncle.hand || uncle.hooked.is_some() || uncle.basket.is_full() || uncle.state != UncleState::Fishing || uncle.mood.is_asleep() {
             continue;
         }
 
@@ -36,6 +37,11 @@ pub fn uncle_fishing_system(
         if uncle.fishing_timer.just_finished() {
             let luck = uncle.uncle_type.part_luck() + market.chum_luck() + progress.relics as f32 * RELIC_LUCK + research.luck();
             let fish = roll_modular_fish(&mut world_seed.rng, &catalog, luck, uncle.uncle_type);
+            if fish.rarity >= FishRarity::Uncommon {
+                // Worth a fight: signal it and give the player a moment to take the reel.
+                uncle.hooked = Some((fish, super::handline::HOOK_SECS));
+                continue;
+            }
             caught_events.send(FishCaughtEvent { uncle: entity, fish: fish.clone() });
             uncle.basket.add_fish(fish);
         }

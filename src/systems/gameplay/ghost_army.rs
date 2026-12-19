@@ -199,6 +199,7 @@ mod tests {
             crt: false,
             auto: AutoDispatch::Off,
             hand: false,
+            hooked: None,
         }
     }
 

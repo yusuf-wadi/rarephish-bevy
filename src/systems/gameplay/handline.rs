@@ -31,6 +31,27 @@ pub const HAND_GRAVITY: f32 = 1.5;
 pub const HAND_PERFECT_BONUS: f32 = 0.25;
 /// Seconds a result shows on the reel screen.
 pub const HAND_RESULT_SECS: f32 = 1.4;
+/// A hired uncle's uncommon-or-better bite waits this long for you to take over.
+pub const HOOK_SECS: f32 = 4.0;
+/// Click radius (world px) around a hooked uncle.
+pub const HOOK_CLICK_RADIUS: f32 = 40.0;
+
+/// Odds a hired uncle lands a fish alone: steady on commons, shakier the
+/// rarer. `skill` (0..1, from gear R&D) closes that share of the gap to sure.
+pub fn auto_land_chance(rarity: FishRarity, skill: f32) -> f32 {
+    let base = base_land_chance(rarity);
+    base + (1.0 - base) * skill.clamp(0.0, 1.0)
+}
+
+fn base_land_chance(rarity: FishRarity) -> f32 {
+    match rarity {
+        FishRarity::Common => 1.0,
+        FishRarity::Uncommon => 0.6,
+        FishRarity::Rare => 0.35,
+        FishRarity::CaspianElite => 0.2,
+        FishRarity::AzerbaijanSovereign => 0.1,
+    }
+}
 
 /// Zone width and drift speed by rarity: rarer is narrower and quicker.
 pub fn zone_for(rarity: FishRarity) -> (f32, f32) {
@@ -59,6 +80,8 @@ pub enum Cast {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reel {
     pub fish: Fish,
+    /// A hired uncle whose bite you took over; None for your own line.
+    pub owner: Option<Entity>,
     /// Zone centre and width on the 0..1 track, and its drift.
     pub zone: f32,
     pub width: f32,
@@ -72,7 +95,7 @@ pub struct Reel {
 impl Reel {
     pub fn new(fish: Fish) -> Self {
         let (width, speed) = zone_for(fish.rarity);
-        Self { fish, zone: 0.5, width, drift: speed, needle: 0.5, needle_vel: 0.0, fill: HAND_START_FILL, perfect: true }
+        Self { fish, owner: None, zone: 0.5, width, drift: speed, needle: 0.5, needle_vel: 0.0, fill: HAND_START_FILL, perfect: true }
     }
 
     pub fn in_zone(&self) -> bool {
@@ -118,6 +141,8 @@ impl Reel {
 #[derive(Resource, Default)]
 pub struct HandLine {
     pub cast: Cast,
+    /// A hooked uncle you clicked: their reel starts as soon as your line is free.
+    pub takeover: Option<Entity>,
 }
 
 /// Value of a hand-landed fish.
@@ -241,7 +266,7 @@ pub fn hand_line_system(
     mut caught: EventWriter<FishCaughtEvent>,
 ) {
     let dt = time.delta_seconds();
-    let Some((entity, mut uncle)) = uncles.iter_mut().find(|(_, u)| u.hand) else {
+    let Some(entity) = uncles.iter().find(|(_, u)| u.hand).map(|(e, _)| e) else {
         line.cast = Cast::Idle;
         return;
     };
@@ -249,6 +274,27 @@ pub fn hand_line_system(
     // A tap can start and end inside one frame, so just_pressed counts too.
     let pressed = active.0 == Tab::Coast && (keys.just_pressed(KeyCode::KeyF) || (holding && !*pressed_before));
     *pressed_before = holding;
+    // Taking over a hired uncle's bite: a click on them, or F when one is waiting.
+    let free = matches!(line.cast, Cast::Idle | Cast::Waiting(_) | Cast::Result { .. });
+    if free {
+        let wanted = line.takeover.take().filter(|e| uncles.get(*e).is_ok_and(|(_, u)| u.hooked.is_some())).or_else(|| {
+            pressed.then(|| {
+                uncles.iter().filter(|(_, u)| u.hooked.is_some()).max_by_key(|(_, u)| u.hooked.as_ref().map(|(f, _)| f.rarity)).map(|(e, _)| e)
+            })?
+        });
+        if let Some(owner) = wanted {
+            if let Ok((_, mut u)) = uncles.get_mut(owner) {
+                if let Some((fish, _)) = u.hooked.take() {
+                    let mut reel = Reel::new(fish);
+                    reel.owner = Some(owner);
+                    line.cast = Cast::Reeling(reel);
+                    return;
+                }
+            }
+        }
+    }
+    line.takeover = None;
+    let Ok((_, mut uncle)) = uncles.get_mut(entity) else { return };
     let ready = uncle.state == UncleState::Fishing && !uncle.basket.is_full();
     let float = |commands: &mut Commands, label: &str, color: Color, pos: Vec2| {
         commands.spawn((
@@ -295,15 +341,23 @@ pub fn hand_line_system(
             Some(true) => {
                 let mut fish = reel.fish.clone();
                 fish.value = landed_value(fish.value, reel.perfect);
-                if reel.perfect {
-                    float(&mut commands, "PERFECT", palette::GOLD, uncle.pos);
+                let who = reel.owner.unwrap_or(entity);
+                drop(uncle);
+                if let Ok((_, mut u)) = uncles.get_mut(who) {
+                    if reel.perfect {
+                        float(&mut commands, "PERFECT", palette::GOLD, u.pos);
+                    }
+                    caught.send(FishCaughtEvent { uncle: who, fish: fish.clone() });
+                    u.basket.add_fish(fish);
                 }
-                caught.send(FishCaughtEvent { uncle: entity, fish: fish.clone() });
-                uncle.basket.add_fish(fish);
                 Cast::Result { landed: true, perfect: reel.perfect, left: HAND_RESULT_SECS }
             }
             Some(false) => {
-                float(&mut commands, "SNAP", palette::ALERT, uncle.pos);
+                let who = reel.owner.unwrap_or(entity);
+                drop(uncle);
+                if let Ok((_, u)) = uncles.get(who) {
+                    float(&mut commands, "SNAP", palette::ALERT, u.pos);
+                }
                 Cast::Result { landed: false, perfect: false, left: HAND_RESULT_SECS }
             }
             None => Cast::Reeling(reel),
@@ -317,6 +371,102 @@ pub fn hand_line_system(
         }
     };
     line.cast = next;
+}
+
+/// Hired uncles' bites: count down, then the uncle tries alone.
+pub fn hook_system(
+    mut commands: Commands,
+    mut uncles: Query<(Entity, &mut Uncle)>,
+    mut world_seed: ResMut<WorldSeed>,
+    research: Res<super::Research>,
+    ui: Res<UiAssets>,
+    time: Res<Time>,
+    mut caught: EventWriter<FishCaughtEvent>,
+) {
+    let dt = time.delta_seconds();
+    let skill = research.auto_reel();
+    for (e, mut uncle) in uncles.iter_mut() {
+        let Some((_, left)) = uncle.hooked.as_mut() else { continue };
+        *left -= dt;
+        if *left > 0.0 {
+            continue;
+        }
+        let (fish, _) = uncle.hooked.take().unwrap();
+        let landed = world_seed.rng.gen::<f32>() < auto_land_chance(fish.rarity, skill);
+        let (label, color) = if landed { ("+", palette::color(palette::RARITY[fish.rarity as usize])) } else { ("SNAP", palette::ALERT) };
+        commands.spawn((
+            Text2dBundle {
+                text: Text::from_section(label, TextStyle { font: ui.display.clone(), font_size: 20.0, color }),
+                transform: Transform::from_xyz(uncle.pos.x, uncle.pos.y + TILE_SIZE * 1.2, 9.5),
+                ..default()
+            },
+            FloatText(Timer::from_seconds(0.9, TimerMode::Once)),
+        ));
+        if landed {
+            caught.send(FishCaughtEvent { uncle: e, fish: fish.clone() });
+            uncle.basket.add_fish(fish);
+        }
+    }
+}
+
+/// A click on a hooked uncle asks for the reel.
+pub fn hook_click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    pointer: Res<crate::resources::Pointer>,
+    active: Res<ActiveTab>,
+    uncles: Query<(Entity, &Uncle)>,
+    mut line: ResMut<HandLine>,
+) {
+    if active.0 != Tab::Coast || pointer.over_ui || !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some(at) = pointer.world else { return };
+    line.takeover = uncles
+        .iter()
+        .filter(|(_, u)| u.hooked.is_some() && u.pos.distance(at) < HOOK_CLICK_RADIUS + TILE_SIZE * 0.5)
+        .min_by(|a, b| a.1.pos.distance(at).total_cmp(&b.1.pos.distance(at)))
+        .map(|(e, _)| e)
+        .or(line.takeover);
+}
+
+#[derive(Component)]
+pub struct HookMarker(pub Entity);
+
+/// A "!" in the fish's rarity color over every hooked uncle, blinking faster as time runs out.
+pub fn hook_markers(
+    mut commands: Commands,
+    uncles: Query<(Entity, &Uncle)>,
+    mut markers: Query<(Entity, &HookMarker, &mut Transform, &mut Text, &mut Visibility)>,
+    ui: Res<UiAssets>,
+    time: Res<Time>,
+) {
+    let mut have = Vec::new();
+    for (m, marker, mut tf, mut text, mut vis) in markers.iter_mut() {
+        let Some((_, u)) = uncles.get(marker.0).ok().filter(|(_, u)| u.hooked.is_some()) else {
+            commands.entity(m).despawn_recursive();
+            continue;
+        };
+        let (fish, left) = u.hooked.as_ref().unwrap();
+        have.push(marker.0);
+        tf.translation = Vec3::new(u.pos.x, u.pos.y + TILE_SIZE * 1.1, 9.4);
+        text.sections[0].style.color = palette::color(palette::RARITY[fish.rarity as usize]);
+        let rate = if *left < 1.5 { 8.0 } else { 3.0 };
+        *vis = if (time.elapsed_seconds() * rate) as i32 % 2 == 0 { Visibility::Inherited } else { Visibility::Hidden };
+    }
+    for (e, u) in uncles.iter() {
+        let Some((fish, _)) = &u.hooked else { continue };
+        if have.contains(&e) {
+            continue;
+        }
+        commands.spawn((
+            Text2dBundle {
+                text: Text::from_section("!", TextStyle { font: ui.display.clone(), font_size: 42.0, color: palette::color(palette::RARITY[fish.rarity as usize]) }),
+                transform: Transform::from_xyz(u.pos.x, u.pos.y + TILE_SIZE * 1.1, 9.4),
+                ..default()
+            },
+            HookMarker(e),
+        ));
+    }
 }
 
 /// Draws the reel screen: key label, zone, needle and landing bar.
@@ -342,7 +492,11 @@ pub fn reel_panel_visuals(
     }
     let Some(hand) = hand else { return };
     let blink = (time.elapsed_seconds() * 6.0) as i32 % 2 == 0;
+    let waiting_hook = uncles.iter().filter_map(|u| u.hooked.as_ref().map(|(f, _)| f.rarity)).max();
     let (word, color) = match &line.cast {
+        Cast::Idle | Cast::Waiting(_) | Cast::Result { .. } if waiting_hook.is_some() => {
+            ("!", if blink { palette::color(palette::RARITY[waiting_hook.unwrap() as usize]) } else { C_CREAM })
+        }
         Cast::Idle if hand.basket.is_full() => ("FULL", C_RED),
         Cast::Idle if hand.state != UncleState::Fishing => ("...", C_LO),
         Cast::Idle => ("CAST", C_CREAM),
@@ -439,6 +593,17 @@ mod tests {
         let (cw, cs) = zone_for(FishRarity::Common);
         let (sw, ss) = zone_for(FishRarity::AzerbaijanSovereign);
         assert!(sw < cw && ss > cs);
+    }
+
+    #[test]
+    fn hired_uncles_land_commons_and_fumble_rares() {
+        assert_eq!(auto_land_chance(FishRarity::Common, 0.0), 1.0);
+        let order = [FishRarity::Uncommon, FishRarity::Rare, FishRarity::CaspianElite, FishRarity::AzerbaijanSovereign];
+        assert!(order.windows(2).all(|w| auto_land_chance(w[0], 0.0) > auto_land_chance(w[1], 0.0)));
+        assert!(auto_land_chance(FishRarity::Rare, 0.0) < 0.5, "a rare is worth taking over");
+        // Gear upgrades make hired uncles better at it, never perfect from one chip.
+        assert!(auto_land_chance(FishRarity::Rare, 0.15) > auto_land_chance(FishRarity::Rare, 0.0));
+        assert!(auto_land_chance(FishRarity::AzerbaijanSovereign, 0.6) < 1.0);
     }
 
     #[test]

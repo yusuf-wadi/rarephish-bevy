@@ -51,7 +51,7 @@ pub use events_director::*;
 pub use escape::*;
 pub use fishdex::*;
 pub use fishing::*;
-pub use handline::{ensure_hand_uncle, hand_line_system, reel_panel_visuals, spawn_reel_panel, HandLine};
+pub use handline::{ensure_hand_uncle, hand_line_system, hook_click, hook_markers, hook_system, reel_panel_visuals, spawn_reel_panel, HandLine};
 pub use ghost_army::*;
 pub use market::*;
 pub use mood::*;
