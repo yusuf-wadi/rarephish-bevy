@@ -100,6 +100,7 @@ fn main() {
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
         // Pointer state is read by every input system, after UI focus is known.
         .add_systems(PreUpdate, (camera::sync_world_viewport, gameplay::update_pointer, systems::confirm::confirm_input, systems::confirm::gate_board_keys).chain().after(bevy::ui::UiSystem::Focus))
+        .add_systems(PreUpdate, gameplay::economy_tick)
         .add_systems(Update, camera::camera_controls.in_set(GameSet::Input))
         .add_systems(Update, (
             (
@@ -146,7 +147,7 @@ fn main() {
             (gameplay::apply_dock_orders, gameplay::hold_rares_system),
             (gameplay::staff_director_system, gameplay::staff_movement_system, gameplay::guard_system, gameplay::staff_defenses).chain(),
             gameplay::raid_report_system,
-            gameplay::voyage_system,
+            (gameplay::sync_fleet_tech, gameplay::voyage_system).chain(),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (

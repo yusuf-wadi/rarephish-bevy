@@ -15,7 +15,12 @@ pub const TILE_SIZE: f32 = 16.0 * PIXEL_SCALE;
 // Game balance
 pub const STARTING_GOLD: u32 = 100;
 pub const MULTIPLIER_INCREMENT: f32 = 0.1;
-pub const MAX_MULTIPLIER: f32 = 5.0;
+pub const MAX_MULTIPLIER: f32 = 2.5;
+/// The sale streak holds this long after a sale, then cools back toward 1.0x.
+pub const STREAK_GRACE_SECONDS: f32 = 20.0;
+pub const STREAK_COOL_PER_SECOND: f32 = 0.05;
+/// Every uncle and pond you own makes the next one this much dearer.
+pub const PRICE_GROWTH: f32 = 1.2;
 
 // Day/Night Cycle
 pub const DAY_LENGTH_SECONDS: f32 = 120.0;  // 2 minutes per full day cycle
@@ -51,6 +56,9 @@ pub const SHRIMP_PRICE_STEP: f32 = 1.6;
 /// Fraction of the gap to mid-band the price closes each tick.
 pub const SHRIMP_PRICE_REVERSION: f32 = 0.12;
 /// How many past prices the sparkline shows.
+/// Selling shrimp pushes the Index V3 price down by this much per ton (up to the cap).
+pub const SHRIMP_DUMP_PER_TON: f32 = 0.05;
+pub const SHRIMP_DUMP_MAX: f32 = 5.0;
 pub const SHRIMP_PRICE_HISTORY: usize = 24;
 /// Chum: burn this much biomass for a rare-part luck boost.
 pub const CHUM_COST_TONS: f32 = 50.0;

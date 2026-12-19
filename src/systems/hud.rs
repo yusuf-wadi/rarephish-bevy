@@ -114,10 +114,10 @@ impl Tab {
         }
     }
 
-    /// Scenes that arrive in later updates show a lock and the era that opens them.
+    /// Scenes that arrive in a later update say so.
     fn locked(self) -> Option<&'static str> {
         match self {
-            Tab::ShrimpWorks => Some("II"),
+            Tab::ShrimpWorks => Some("SOON"),
             _ => None,
         }
     }
@@ -160,7 +160,7 @@ pub fn spawn_tabs(commands: &mut Commands, ui: &UiAssets) {
                     .with_children(|k| {
                         bevel(k, 2.0, true);
                         k.spawn(text(tab.label(), &ui.display, 12.0, C_CREAM));
-                        let note = tab.locked().map(|e| format!("LOCK {e}")).unwrap_or_else(|| tab.key().to_string());
+                        let note = tab.locked().map(str::to_string).unwrap_or_else(|| tab.key().to_string());
                         if !note.is_empty() {
                             k.spawn(text(note, &ui.lcd, 16.0, if tab.locked().is_some() { C_RED } else { C_AMBER }));
                         }
@@ -323,12 +323,12 @@ impl BuildItem {
         }
     }
 
-    fn cost(self, docks: &Docks, lease: &LandLease) -> Option<u32> {
+    fn cost(self, docks: &Docks, lease: &LandLease, gs: &GameState) -> Option<u32> {
         Some(match self {
-            BuildItem::Hire(u) => u.cost(),
+            BuildItem::Hire(u) => gs.hire_cost(u),
             BuildItem::Dock => docks.next_cost(),
             BuildItem::Lease => return lease.next_cost(),
-            BuildItem::Pond => SHRIMP_POND_COST,
+            BuildItem::Pond => gs.pond_cost(),
             BuildItem::Road => ROAD_COST,
             BuildItem::Stable => HORSE_STABLE_COST,
             BuildItem::DronePad => DRONE_PAD_COST,
@@ -503,7 +503,7 @@ pub fn build_chip_visuals(
                 let (value, color) = if locked {
                     ("LOCK R&D".to_string(), C_RED)
                 } else {
-                    match chip.0.cost(&docks, &lease) {
+                    match chip.0.cost(&docks, &lease, &game_state) {
                         Some(cost) if cost < u32::MAX => (format!("{cost}g"), if game_state.gold >= cost { C_AMBER } else { C_RED }),
                         _ => ("MAX".to_string(), C_PHOS),
                     }

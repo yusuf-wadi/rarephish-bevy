@@ -16,7 +16,7 @@ pub enum Tech {
     CrtBasket,
     FiberOpticRod,
     GearAgartha,
-    // Fleet (the Sea Chart arrives in a later update)
+    // Fleet (upgrades the world-map ships)
     RowingSkiff,
     Outboard,
     Trawler,
@@ -117,9 +117,9 @@ pub const TECHS: &[TechDef] = &[
     tech!(FiberOpticRod, Gear, 6, "FIBER-OPTIC ROD", 6000, Buy, ["Catch +25%", "Rare parts +25% luck"], []),
     tech!(GearAgartha, Gear, 8, "?", 0, Mystery, [], []),
     tech!(RowingSkiff, Fleet, 0, "ROWING SKIFF", 0, Base, ["Oars and a tarp"], []),
-    tech!(Outboard, Fleet, 2, "OUTBOARD", 600, Future, ["Sea Chart expeditions"], ["Noisy: rares -10%"]),
-    tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Future, ["Bigger holds, radio"], ["Crew may not come back"]),
-    tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Future, ["Finds rare shoals"], []),
+    tech!(Outboard, Fleet, 2, "OUTBOARD", 600, Buy, ["Ships sail +50%"], []),
+    tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Buy, ["Fishing hauls x2"], []),
+    tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Buy, ["Sonar range +3", "Fishing hauls x1.5"], []),
     tech!(FleetAgartha, Fleet, 8, "?", 0, Mystery, [], []),
     tech!(FootUncle, Crew, 0, "ON FOOT", 0, Base, ["Uncles walk to market"], []),
     tech!(Boots, Crew, 1, "FISHING BOOTS", 100, Buy, ["Unlocks boots: walk +25% a level"], []),
@@ -306,7 +306,7 @@ mod tests {
     fn future_and_mystery_chips_cannot_be_bought() {
         let mut r = Research::default();
         let mut gs = GameState { gold: 1_000_000, ..default() };
-        assert!(!r.try_buy(Tech::Outboard, &at_stage(4), &mut gs));
+        assert!(!r.try_buy(Tech::ShrimpWorks, &at_stage(4), &mut gs));
         assert!(!r.try_buy(Tech::GearAgartha, &at_stage(4), &mut gs));
     }
 

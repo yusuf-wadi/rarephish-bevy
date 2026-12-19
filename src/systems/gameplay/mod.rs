@@ -60,5 +60,5 @@ pub use raiders::*;
 pub use research::*;
 pub use shrimp::*;
 pub use staff::*;
-pub use world::{WorldState, voyage_system};
+pub use world::{sync_fleet_tech, voyage_system, WorldState};
 pub use zara::*;

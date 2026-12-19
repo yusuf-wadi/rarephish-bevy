@@ -51,9 +51,9 @@ pub struct ConfirmYes;
 pub struct ConfirmNo;
 
 /// What the pad shows for an action: icon, price.
-fn face(action: TileAction, ui: &UiAssets, docks: &Docks, lease: &LandLease) -> Option<(Handle<Image>, u32)> {
+fn face(action: TileAction, ui: &UiAssets, docks: &Docks, lease: &LandLease, gs: &GameState) -> Option<(Handle<Image>, u32)> {
     Some(match action {
-        TileAction::HireAtDock(_, u) => (ui.uncle(u), u.cost()),
+        TileAction::HireAtDock(_, u) => (ui.uncle(u), gs.hire_cost(u)),
         TileAction::BuildDock(_) => (ui.pier_icon.clone(), docks.next_cost()),
         TileAction::LeaseRing => (ui.lease_icon.clone(), lease.next_cost()?),
         _ => return None,
@@ -106,7 +106,7 @@ pub fn sync_confirm(
     mut yes_q: Query<&mut BorderColor, With<ConfirmYes>>,
 ) {
     if let Some(action) = pending.action {
-        if let Some((_, cost)) = face(action, &ui, &docks, &lease) {
+        if let Some((_, cost)) = face(action, &ui, &docks, &lease, &game_state) {
             let short = game_state.gold < cost;
             for mut b in yes_q.iter_mut() {
                 let c = if short { C_RED } else { C_PHOS };
@@ -124,7 +124,7 @@ pub fn sync_confirm(
         commands.entity(e).despawn_recursive();
     }
     let Some(action) = pending.action else { return };
-    let Some((icon, cost)) = face(action, &ui, &docks, &lease) else {
+    let Some((icon, cost)) = face(action, &ui, &docks, &lease, &game_state) else {
         pending.action = None;
         return;
     };

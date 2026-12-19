@@ -332,7 +332,7 @@ pub fn courier_system(
                     let gold = sale_value(base, haul, game_state.multiplier * progress.relic_mult(), director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
-                    game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
+                    game_state.record_sale();
                     cash_outs.send(CashOutEvent { fish_count, gold_earned: gold });
                     commands.spawn((
                         Text2dBundle {

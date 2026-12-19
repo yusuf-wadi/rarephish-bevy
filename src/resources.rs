@@ -12,6 +12,11 @@ pub struct GameState {
     pub fish_count: u32,
     pub gold: u32,
     pub multiplier: f32,
+    /// Seconds since the last sale; the streak cools once this passes STREAK_GRACE_SECONDS.
+    pub since_sale: f32,
+    /// Uncles on the payroll and ponds dug, refreshed every frame (prices rise with both).
+    pub crew: u32,
+    pub ponds: u32,
 }
 
 impl Default for GameState {
@@ -20,8 +25,35 @@ impl Default for GameState {
             fish_count: 0,
             gold: STARTING_GOLD,
             multiplier: 1.0,
+            since_sale: 0.0,
+            crew: 0,
+            ponds: 0,
         }
     }
+}
+
+impl GameState {
+    /// What the next uncle of this kind costs: each hire is dearer than the last.
+    pub fn hire_cost(&self, u: UncleType) -> u32 {
+        rising_price(u.cost(), self.crew)
+    }
+
+    /// What the next shrimp pond costs.
+    pub fn pond_cost(&self) -> u32 {
+        rising_price(SHRIMP_POND_COST, self.ponds)
+    }
+
+    /// A sale feeds the streak.
+    pub fn record_sale(&mut self) {
+        self.multiplier = (self.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
+        self.since_sale = 0.0;
+    }
+}
+
+/// `base` grown by PRICE_GROWTH for each one already owned, rounded to 5g.
+pub fn rising_price(base: u32, owned: u32) -> u32 {
+    let p = base as f32 * PRICE_GROWTH.powi(owned.min(60) as i32);
+    ((p / 5.0).round() * 5.0) as u32
 }
 
 /// Day/Night cycle tracker
@@ -224,6 +256,9 @@ impl ShrimpMarket {
         }
         let tons = self.biomass_tons;
         self.biomass_tons = 0.0;
+        // Dumping stock drags the index down; it walks back up over time.
+        let dip = (tons * SHRIMP_DUMP_PER_TON).min(SHRIMP_DUMP_MAX);
+        self.pin_price((self.index_v3_price - dip).max(SHRIMP_PRICE_MIN));
         Some((tons, gold))
     }
 
@@ -629,4 +664,39 @@ pub struct Streak {
     pub to: Vec2,
     pub color: Color,
     pub left: f32,
+}
+
+#[cfg(test)]
+mod economy_tests {
+    use super::*;
+
+    #[test]
+    fn each_hire_costs_more_than_the_last() {
+        let mut gs = GameState::default();
+        let first = gs.hire_cost(UncleType::Mongolian);
+        assert_eq!(first, MONGOLIAN_COST);
+        gs.crew = 5;
+        assert!(gs.hire_cost(UncleType::Mongolian) > first * 2);
+        gs.ponds = 3;
+        assert!(gs.pond_cost() > SHRIMP_POND_COST);
+    }
+
+    #[test]
+    fn the_streak_caps() {
+        let mut gs = GameState::default();
+        for _ in 0..100 {
+            gs.record_sale();
+        }
+        assert!((gs.multiplier - MAX_MULTIPLIER).abs() < 1e-6);
+        assert_eq!(gs.since_sale, 0.0);
+    }
+
+    #[test]
+    fn dumping_shrimp_drags_the_index_down() {
+        let mut m = ShrimpMarket::default();
+        m.biomass_tons = 60.0;
+        let before = m.index_v3_price;
+        m.sell_futures().unwrap();
+        assert!(m.index_v3_price < before);
+    }
 }

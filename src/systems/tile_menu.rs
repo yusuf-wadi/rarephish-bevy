@@ -89,6 +89,8 @@ struct MenuCtx<'a> {
     grid: &'a TileGrid,
     lease: &'a LandLease,
     gold: u32,
+    /// Prices that rise with what you own.
+    prices: &'a GameState,
     uncles: &'a [(Entity, &'a Uncle)],
     taken: bool,
     market: Option<MarketTile>,
@@ -177,8 +179,8 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
             for &u in UncleType::ALL.iter() {
                 list.push(Entry(
                     format!("Add {} to crew", short(u)),
-                    format!("{}g", u.cost()),
-                    (ctx.gold >= u.cost()).then_some(TileAction::Hire(u)),
+                    format!("{}g", ctx.prices.hire_cost(u)),
+                    (ctx.gold >= ctx.prices.hire_cost(u)).then_some(TileAction::Hire(u)),
                 ));
             }
         }
@@ -272,7 +274,7 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         Some(TileType::InlandLand) if !ctx.taken && is_village_plot(x, y) => {
             let mut list = vec![
-                item("Dig shrimp pond", SHRIMP_POND_COST, Tech::Pond, TileAction::DigPond),
+                item("Dig shrimp pond", ctx.prices.pond_cost(), Tech::Pond, TileAction::DigPond),
                 item("Build 5G Horse stable", HORSE_STABLE_COST, Tech::Horse, TileAction::BuildStable),
                 item("Build Skebob drone pad", DRONE_PAD_COST, Tech::Drone, TileAction::BuildDronePad),
             ];
@@ -323,7 +325,7 @@ fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
     let mut list: Vec<Entry> = if crew < CREW_MAX {
         UncleType::ALL
             .iter()
-            .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::HireAtDock(i, u))))
+            .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", ctx.prices.hire_cost(u)), (ctx.gold >= ctx.prices.hire_cost(u)).then_some(TileAction::HireAtDock(i, u))))
             .collect()
     } else {
         vec![Entry("Crew is full".into(), format!("{CREW_MAX}/{CREW_MAX}"), None)]
@@ -397,6 +399,7 @@ pub fn rebuild_tile_menu(
         grid: &grid,
         lease: &lease,
         gold: game_state.gold,
+        prices: &game_state,
         uncles: &uncles,
         taken: tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y),
         market: market_q.get_single().ok().copied(),
@@ -758,6 +761,7 @@ mod tests {
             grid,
             lease,
             gold,
+            prices: Box::leak(Box::default()),
             uncles,
             taken,
             market: None::<MarketTile>,

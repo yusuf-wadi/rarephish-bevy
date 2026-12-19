@@ -41,6 +41,14 @@ pub const REPAIR_SECS: f32 = 30.0;
 /// Escalating ship prices; the fleet tops out at five.
 pub const SHIP_COSTS: [u32; 5] = [250, 600, 1500, 4000, 9000];
 pub const SHIP_NAMES: [&str; 5] = ["NEFTCHI", "SHIRVAN", "KHAZAR", "GOBUSTAN", "ABSHERON"];
+/// A fishing trip's haul: a base plus a share that grows faster than the
+/// distance, so far grounds pay for their storms.
+pub const HAUL_BASE: f32 = 20.0;
+pub const HAUL_DIST_POW: f32 = 1.3;
+/// A fished-out ground takes this long to fill back up; hauls scale with how full it is.
+pub const GROUND_REGROW_SECS: f32 = 180.0;
+/// A plan ends on a fishing trip when its target is this close to a sighted ground.
+pub const GROUND_REACH: f32 = 3.0;
 /// Offline voyages are simulated for at most this long.
 pub const OFFLINE_CAP_SECS: f32 = 8.0 * 3600.0;
 
@@ -220,6 +228,33 @@ pub enum SiteView {
     Sighted,
 }
 
+/// Fleet-lane R&D, mirrored from Research so voyages can read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FleetTech {
+    pub outboard: bool,
+    pub trawler: bool,
+    pub sonar: bool,
+}
+
+impl FleetTech {
+    pub fn speed(self) -> f32 {
+        SHIP_SPEED * if self.outboard { 1.5 } else { 1.0 }
+    }
+
+    pub fn sonar(self) -> i32 {
+        SONAR + if self.sonar { 3 } else { 0 }
+    }
+
+    pub fn haul_mult(self) -> f32 {
+        (if self.trawler { 2.0 } else { 1.0 }) * (if self.sonar { 1.5 } else { 1.0 })
+    }
+
+    /// Gold a fishing trip brings home from a ground `turn` cells out.
+    pub fn haul(self, turn: usize) -> u32 {
+        ((HAUL_BASE + (turn as f32).powf(HAUL_DIST_POW)) * self.haul_mult()).round() as u32
+    }
+}
+
 /// A ship at sea: the full loop out and back, and where along it the ship is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Voyage {
@@ -234,6 +269,11 @@ pub struct Voyage {
     /// Sites first sighted on this voyage: paid on the way home.
     pub found: Vec<usize>,
     pub charted: u32,
+    /// The fishing ground this trip works, and the haul it brings home.
+    #[serde(default)]
+    pub fishing: Option<usize>,
+    #[serde(default)]
+    pub haul: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -264,9 +304,15 @@ pub struct WorldState {
     pub ships: Vec<Ship>,
     pub ships_bought: u32,
     pub ships_lost: u32,
+    /// Fishing grounds still refilling: (site, seconds left).
+    #[serde(default)]
+    pub ground_rest: Vec<(usize, f32)>,
     /// Bumped whenever the chart picture must be redrawn.
     #[serde(skip)]
     pub dirty: u64,
+    /// Fleet R&D (synced from Research every change).
+    #[serde(skip)]
+    pub fleet: FleetTech,
 }
 
 impl Default for WorldState {
@@ -278,7 +324,9 @@ impl Default for WorldState {
             ships: Vec::new(),
             ships_bought: 0,
             ships_lost: 0,
+            ground_rest: Vec::new(),
             dirty: 1,
+            fleet: FleetTech::default(),
         };
         // The home sea is charted from the start: every Caspian cell and its shores.
         let start = hq();
@@ -309,6 +357,7 @@ impl PartialEq for WorldState {
             && self.ships == o.ships
             && self.ships_bought == o.ships_bought
             && self.ships_lost == o.ships_lost
+            && self.ground_rest == o.ground_rest
     }
 }
 
@@ -472,13 +521,40 @@ impl WorldState {
         Some(path)
     }
 
-    /// Plans a survey to `to`: the loop out and back, if it's in range.
+    /// A sighted fishing ground within reach of `to`, if any.
+    pub fn ground_near(&self, to: IVec2) -> Option<usize> {
+        self.sighted
+            .iter()
+            .copied()
+            .filter(|&i| SITES[i].kind == SiteKind::FishGround)
+            .map(|i| (i, wrap_dist(nearest_sea(site_cell(i)), to)))
+            .filter(|&(_, d)| d <= GROUND_REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// Plans a voyage to `to`: the loop out and back, if it's in range. Ending
+    /// on a sighted fishing ground makes it a fishing trip that brings a haul.
     pub fn plan(&self, to: IVec2) -> Option<Plan> {
+        let fishing = self.ground_near(to);
+        let to = fishing.map_or(to, |i| nearest_sea(site_cell(i)));
         let out = self.route(to)?;
         let mut path = out.clone();
         path.extend(out.iter().rev().skip(1));
         let odds = Odds::of(&path, 0);
-        Some(Plan { in_range: path.len() <= SHIP_RANGE, turn: out.len() - 1, path, odds })
+        let turn = out.len() - 1;
+        let haul = fishing.map_or(0, |g| (self.fleet.haul(turn) as f32 * self.ground_stock(g)).round() as u32);
+        Some(Plan { in_range: path.len() <= SHIP_RANGE, turn, path, odds, fishing, haul })
+    }
+
+    /// How full a ground is, 0 (just fished) to 1.
+    pub fn ground_stock(&self, site: usize) -> f32 {
+        self.ground_rest.iter().find(|(i, _)| *i == site).map_or(1.0, |(_, left)| 1.0 - left / GROUND_REGROW_SECS)
+    }
+
+    /// Cells per second for every ship.
+    pub fn speed(&self) -> f32 {
+        self.fleet.speed()
     }
 
     /// Sends a docked ship on a planned survey.
@@ -495,6 +571,8 @@ impl WorldState {
             seed,
             found: Vec::new(),
             charted: 0,
+            fishing: plan.fishing,
+            haul: plan.haul,
         });
         self.dirty += 1;
         true
@@ -503,6 +581,10 @@ impl WorldState {
     /// Moves every ship on by `dt` seconds; returns what happened.
     pub fn advance(&mut self, dt: f32) -> Vec<VoyageReport> {
         let mut reports = Vec::new();
+        for (_, left) in self.ground_rest.iter_mut() {
+            *left -= dt;
+        }
+        self.ground_rest.retain(|(_, left)| *left > 0.0);
         let mut i = 0;
         while i < self.ships.len() {
             let Some(mut v) = self.ships[i].voyage.take() else {
@@ -522,14 +604,15 @@ impl WorldState {
             };
             let last = (v.path.len() - 1) as f32;
             let from = v.pos.floor() as usize;
-            v.pos = (v.pos + SHIP_SPEED * dt).min(last);
+            v.pos = (v.pos + self.fleet.speed() * dt).min(last);
+            let sonar = self.fleet.sonar();
             let to = v.pos.floor() as usize;
             let mut sunk = false;
             for step in from..=to {
                 let (x, y) = v.path[step];
                 let p = IVec2::new(x as i32, y as i32);
-                v.charted += self.reveal(p, SONAR);
-                self.sight_near(p, SONAR + 1, Some(&mut v.found));
+                v.charted += self.reveal(p, sonar);
+                self.sight_near(p, sonar + 1, Some(&mut v.found));
                 // A storm roll at the end of each leg.
                 while (v.legs_rolled + 1) * LEG_CELLS <= step {
                     let p_storm = storm_chance(p);
@@ -557,7 +640,17 @@ impl WorldState {
             }
             if v.pos >= last {
                 let bounty = v.found.iter().map(|&s| SITES[s].kind.bounty()).sum::<u32>() + v.charted / 4;
-                reports.push(VoyageReport::Home { ship: self.ships[i].name.clone(), found: v.found.clone(), bounty });
+                // The hold fills with what the ground has left, then the ground rests.
+                let haul = match v.fishing {
+                    Some(g) => {
+                        let h = (self.fleet.haul(v.turn) as f32 * self.ground_stock(g)).round() as u32;
+                        self.ground_rest.retain(|(i, _)| *i != g);
+                        self.ground_rest.push((g, GROUND_REGROW_SECS));
+                        h
+                    }
+                    None => 0,
+                };
+                reports.push(VoyageReport::Home { ship: self.ships[i].name.clone(), found: v.found.clone(), bounty, ground: v.fishing, haul });
                 self.ships[i].last_found = v.found;
             } else {
                 self.ships[i].voyage = Some(v);
@@ -575,11 +668,14 @@ pub struct Plan {
     pub turn: usize,
     pub in_range: bool,
     pub odds: Odds,
+    /// The ground a fishing trip works, and its haul in gold.
+    pub fishing: Option<usize>,
+    pub haul: u32,
 }
 
 impl Plan {
-    pub fn seconds(&self) -> f32 {
-        self.path.len() as f32 / SHIP_SPEED
+    pub fn seconds(&self, speed: f32) -> f32 {
+        self.path.len() as f32 / speed
     }
 }
 
@@ -647,7 +743,7 @@ pub fn wrap_dist(a: IVec2, b: IVec2) -> f32 {
 pub enum VoyageReport {
     Storm { ship: String, damage: u8 },
     Lost { ship: String, found: usize },
-    Home { ship: String, found: Vec<usize>, bounty: u32 },
+    Home { ship: String, found: Vec<usize>, bounty: u32, ground: Option<usize>, haul: u32 },
 }
 
 /// Ships sail in real time; storms and homecomings go to the newswire.
@@ -681,14 +777,34 @@ pub fn apply_reports(
                 let note = if found > 0 { format!(", {found} sightings lost with her") } else { String::new() };
                 say(format!("LOST AT SEA: the {ship}{note}"), palette::ALERT)
             }
-            VoyageReport::Home { ship, found, bounty } => {
-                game_state.gold += bounty;
-                progress.lifetime_gold += bounty as u64;
+            VoyageReport::Home { ship, found, bounty, ground, haul } => {
+                let total = bounty + haul;
+                game_state.gold += total;
+                progress.lifetime_gold += total as u64;
                 let names: Vec<&str> = found.iter().map(|&i| SITES[i].name).collect();
-                let what = if names.is_empty() { "open water".to_string() } else { names.join(", ") };
-                say(format!("The {ship} is home: {what} (+{bounty}g)"), palette::GOOD);
+                let what = match ground {
+                    Some(g) => format!("a full hold from {}", SITES[g].name),
+                    None if names.is_empty() => "open water".to_string(),
+                    None => names.join(", "),
+                };
+                say(format!("The {ship} is home: {what} (+{total}g)"), palette::GOOD);
             }
         }
+    }
+}
+
+/// Mirrors the Fleet lane of R&D onto the world.
+pub fn sync_fleet_tech(research: Res<super::Research>, mut world: ResMut<WorldState>) {
+    if !research.is_changed() {
+        return;
+    }
+    let fleet = FleetTech {
+        outboard: research.has(super::Tech::Outboard),
+        trawler: research.has(super::Tech::Trawler),
+        sonar: research.has(super::Tech::SonarBoat),
+    };
+    if world.fleet != fleet {
+        world.fleet = fleet;
     }
 }
 
@@ -840,6 +956,60 @@ mod tests {
             assert!(found.iter().any(|&i| SITES[i].name == "Black Sea Anchovy Run"));
             assert!(!w.ships[0].at_sea());
         }
+    }
+
+    #[test]
+    fn a_sighted_ground_can_be_fished_again_and_again() {
+        let mut w = WorldState::default();
+        let mut gold = 100_000;
+        w.buy_ship(&mut gold);
+        let banks = SITES.iter().position(|s| s.name == "Caspian Sturgeon Banks").unwrap();
+        assert!(w.sighted.contains(&banks), "the home sea's ground is known from the start");
+        // A click near the ground snaps the trip onto it.
+        let near = nearest_sea(site_cell(banks)) + IVec2::new(1, 1);
+        let plan = w.plan(near).unwrap();
+        assert_eq!(plan.fishing, Some(banks));
+        assert!(plan.haul > 0);
+        for trip in 0..2 {
+            assert!(w.launch(0, &plan, trip));
+            let mut haul = None;
+            for _ in 0..2000 {
+                for r in w.advance(1.0) {
+                    if let VoyageReport::Home { ground, haul: h, .. } = r {
+                        haul = Some((ground, h));
+                    }
+                }
+                if haul.is_some() || w.ships.is_empty() {
+                    break;
+                }
+            }
+            if w.ships.is_empty() {
+                return; // a storm took her; the Caspian is calm but not safe
+            }
+            let (ground, h) = haul.unwrap();
+            assert_eq!(ground, Some(banks));
+            if trip == 0 {
+                assert_eq!(h, plan.haul);
+            } else {
+                // Straight back out: the ground hasn't refilled yet.
+                assert!(h < plan.haul, "{h} vs {}", plan.haul);
+            }
+        }
+        // Left alone, it fills back up.
+        w.advance(GROUND_REGROW_SECS);
+        assert_eq!(w.ground_stock(banks), 1.0);
+    }
+
+    #[test]
+    fn fleet_research_speeds_ships_and_fills_holds() {
+        let base = FleetTech::default();
+        let full = FleetTech { outboard: true, trawler: true, sonar: true };
+        assert!(full.speed() > base.speed());
+        assert!(full.sonar() > base.sonar());
+        assert_eq!(full.haul(40), (base.haul(40) as f32 * 3.0).round() as u32);
+        // Farther grounds pay more than proportionally.
+        assert!(base.haul(100) as f32 / 100.0 > base.haul(10) as f32 / 10.0 * 0.5);
+        assert!(base.haul(100) > base.haul(10) * 5);
     }
 
     #[test]
