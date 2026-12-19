@@ -51,6 +51,8 @@ pub struct Uncle {
     pub crt: bool,
     /// When this uncle heads to market on their own.
     pub auto: AutoDispatch,
+    /// Your own uncle: fishes only when you cast and reel by hand.
+    pub hand: bool,
 }
 
 /// Auto-Dispatch: when an uncle sends their own haul, set from the tile menu.
@@ -104,6 +106,7 @@ pub struct UncleKit {
     pub boots: u8,
     pub crt: bool,
     pub auto: AutoDispatch,
+    pub hand: bool,
 }
 
 impl Uncle {

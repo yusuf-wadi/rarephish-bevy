@@ -121,7 +121,7 @@ pub const TECHS: &[TechDef] = &[
     tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Buy, ["Fishing hauls x2"], []),
     tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Buy, ["Sonar range +3", "Fishing hauls x1.5"], []),
     tech!(FleetAgartha, Fleet, 8, "?", 0, Mystery, [], []),
-    tech!(FootUncle, Crew, 0, "ON FOOT", 0, Base, ["Uncles walk to market"], []),
+    tech!(FootUncle, Crew, 0, "HIRED HANDS", 60, Buy, ["Hire uncles who fish on their own"], ["No perfect-reel bonus"]),
     tech!(Boots, Crew, 1, "FISHING BOOTS", 100, Buy, ["Unlocks boots: walk +25% a level"], []),
     tech!(Horse, Crew, 2, "5G HORSE", 500, Buy, ["Unlocks stables", "Horses fetch hauls"], ["Land only"]),
     tech!(Drone, Crew, 4, "SKEBOB DRONE", 1200, Buy, ["Unlocks drone pads", "Flies straight to market"], ["Half speed in storms"]),
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn base_chips_are_owned_and_the_next_one_is_buyable() {
         let r = Research::default();
-        assert!(r.has(Tech::CaneRod) && r.has(Tech::FootUncle));
+        assert!(r.has(Tech::CaneRod) && !r.has(Tech::FootUncle), "hiring is researched");
         assert_eq!(r.state(Tech::BaitTin, &at_stage(0)), ChipState::Next);
         // Fiberglass needs the Bait Tin first, and the Co-op era.
         assert_eq!(r.state(Tech::FiberglassRod, &at_stage(1)), ChipState::Locked);

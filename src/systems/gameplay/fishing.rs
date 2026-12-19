@@ -26,7 +26,7 @@ pub fn uncle_fishing_system(
     for (entity, mut uncle) in uncles_q.iter_mut() {
         // Full baskets and uncles on the road to market don't fish.
         // Sleeping uncles don't either.
-        if uncle.basket.is_full() || uncle.state != UncleState::Fishing || uncle.mood.is_asleep() {
+        if uncle.hand || uncle.basket.is_full() || uncle.state != UncleState::Fishing || uncle.mood.is_asleep() {
             continue;
         }
 

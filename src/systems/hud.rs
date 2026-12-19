@@ -293,6 +293,7 @@ impl BuildItem {
     /// The R&D chip that unlocks it.
     pub fn tech(self) -> Option<Tech> {
         match self {
+            BuildItem::Hire(_) => Some(Tech::FootUncle),
             BuildItem::Pond => Some(Tech::Pond),
             BuildItem::Road => Some(Tech::Roads),
             BuildItem::Stable => Some(Tech::Horse),
@@ -717,6 +718,10 @@ pub fn dock_panel_buttons(
                 commands.entity(m).remove::<SelectedUncleMarker>();
             }
             commands.entity(e).insert(SelectedUncleMarker);
+        } else if !research.has(Tech::FootUncle) {
+            // Hiring is an R&D chip: show where to get it.
+            active.0 = Tab::Upgrades;
+            focus.0 = Some(Tech::FootUncle);
         } else {
             let who = match selected_build.0 {
                 BuildSelection::Uncle(u) => u,

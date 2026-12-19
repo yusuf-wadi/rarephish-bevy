@@ -493,10 +493,10 @@ mod tests {
 pub fn economy_tick(
     time: Res<Time>,
     mut game_state: ResMut<GameState>,
-    uncles: Query<(), With<Uncle>>,
+    uncles: Query<&Uncle>,
     ponds: Query<(), With<ShrimpPond>>,
 ) {
-    let crew = uncles.iter().count() as u32;
+    let crew = uncles.iter().filter(|u| !u.hand).count() as u32;
     let pond_count = ponds.iter().count() as u32;
     if game_state.crew != crew {
         game_state.crew = crew;

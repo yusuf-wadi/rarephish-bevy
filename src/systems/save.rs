@@ -124,6 +124,8 @@ pub struct UncleSave {
     pub crt: bool,
     #[serde(default)]
     pub auto: crate::components::AutoDispatch,
+    #[serde(default)]
+    pub hand: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -347,6 +349,7 @@ pub fn save_load_hotkeys(
                     boots: u.boots,
                     crt: u.crt,
                     auto: u.auto,
+                    hand: u.hand,
                 })
                 .collect(),
             ponds: ponds_q
@@ -533,7 +536,7 @@ pub fn apply_pending_load(
         if !in_bounds(u.x, u.y) {
             continue;
         }
-        let kit = crate::components::UncleKit { boots: u.boots, crt: u.crt, auto: u.auto };
+        let kit = crate::components::UncleKit { boots: u.boots, crt: u.crt, auto: u.auto, hand: u.hand };
         spawn_uncle(&mut commands, &ui, &world_art, u.uncle_type, tile_world_pos(u.x, u.y), u.x, u.y, u.basket.clone(), u.slot, kit, research.rod_tier());
     }
     for p in &save.ponds {
@@ -642,6 +645,7 @@ mod tests {
                 boots: 2,
                 crt: true,
                 auto: crate::components::AutoDispatch::Full,
+                hand: false,
             }],
             drone_pads: vec![(9, 9)],
             kerimov_at: Some((10, 10)),

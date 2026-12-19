@@ -198,6 +198,7 @@ mod tests {
             awaiting_courier: false,
             crt: false,
             auto: AutoDispatch::Off,
+            hand: false,
         }
     }
 

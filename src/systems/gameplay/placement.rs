@@ -53,6 +53,7 @@ pub(crate) fn spawn_uncle(
         awaiting_courier: false,
         crt: kit.crt,
         auto: kit.auto,
+        hand: kit.hand,
     };
     uncle.basket.fish = basket;
     let start = uncle.pos;

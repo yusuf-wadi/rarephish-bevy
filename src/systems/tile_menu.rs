@@ -175,7 +175,7 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         // Room for more crew on this dock?
         let crew = ctx.uncles.iter().filter(|(_, u)| u.x == uncle.x && u.y == uncle.y).count();
-        if crew < CREW_MAX && fishing {
+        if crew < CREW_MAX && fishing && ctx.research.has(crate::systems::gameplay::Tech::FootUncle) {
             for &u in UncleType::ALL.iter() {
                 list.push(Entry(
                     format!("Add {} to crew", short(u)),
@@ -322,7 +322,9 @@ fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
         return ("NEW DOCK".into(), list);
     }
     let crew = ctx.uncles.iter().filter(|(_, u)| crate::systems::gameplay::dock_of(u) == Some(i)).count();
-    let mut list: Vec<Entry> = if crew < CREW_MAX {
+    let mut list: Vec<Entry> = if !ctx.research.has(Tech::FootUncle) {
+        vec![Entry("Hired Hands".into(), "R&D".into(), None)]
+    } else if crew < CREW_MAX {
         UncleType::ALL
             .iter()
             .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", ctx.prices.hire_cost(u)), (ctx.gold >= ctx.prices.hire_cost(u)).then_some(TileAction::HireAtDock(i, u))))
@@ -628,6 +630,7 @@ pub fn apply_tile_actions(
                     }
                 }
             }
+            TileAction::Hire(_) | TileAction::HireAtDock(..) if !research.has(crate::systems::gameplay::Tech::FootUncle) => {}
             TileAction::Hire(uncle_type) => {
                 // From an uncle's menu: into that uncle's dock.
                 if let Some(i) = crate::systems::gameplay::dock_at_tile(&grid.0, x, y) {
@@ -753,6 +756,7 @@ mod tests {
             awaiting_courier: false,
             crt: false,
             auto: AutoDispatch::Off,
+            hand: false,
         }
     }
 
@@ -775,7 +779,11 @@ mod tests {
             site_here: None,
             kerimov_hired: false,
             docks: Box::leak(Box::default()),
-            research: Box::leak(Box::default()),
+            research: Box::leak(Box::new({
+                let mut r = crate::systems::gameplay::Research::default();
+                r.owned.insert(crate::systems::gameplay::Tech::FootUncle);
+                r
+            })),
             dock: crate::systems::gameplay::dock_at_tile(&grid.0, 0, 0),
         }
     }
