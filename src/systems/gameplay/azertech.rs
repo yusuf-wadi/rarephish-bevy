@@ -178,7 +178,7 @@ pub fn launcher_dispatch(
         if !sold.is_empty() {
             game_state.gold += gold;
             game_state.fish_count += sold.len() as u32;
-            game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
+            game_state.record_sale();
             cash_outs.send(CashOutEvent { fish_count: sold.len() as u32, gold_earned: gold });
         }
         streaks.0.push(Streak { from: home, to: rail, color: Color::srgb(0.4, 0.9, 0.85), left: 0.35 });

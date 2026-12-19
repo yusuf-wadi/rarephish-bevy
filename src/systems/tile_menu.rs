@@ -89,6 +89,8 @@ struct MenuCtx<'a> {
     grid: &'a TileGrid,
     lease: &'a LandLease,
     gold: u32,
+    /// Prices that rise with what you own.
+    prices: &'a GameState,
     uncles: &'a [(Entity, &'a Uncle)],
     taken: bool,
     market: Option<MarketTile>,
@@ -173,12 +175,12 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         // Room for more crew on this dock?
         let crew = ctx.uncles.iter().filter(|(_, u)| u.x == uncle.x && u.y == uncle.y).count();
-        if crew < CREW_MAX && fishing {
+        if crew < CREW_MAX && fishing && ctx.research.has(crate::systems::gameplay::Tech::FootUncle) {
             for &u in UncleType::ALL.iter() {
                 list.push(Entry(
                     format!("Add {} to crew", short(u)),
-                    format!("{}g", u.cost()),
-                    (ctx.gold >= u.cost()).then_some(TileAction::Hire(u)),
+                    format!("{}g", ctx.prices.hire_cost(u)),
+                    (ctx.gold >= ctx.prices.hire_cost(u)).then_some(TileAction::Hire(u)),
                 ));
             }
         }
@@ -272,7 +274,7 @@ fn entries_for(tile: UVec2, world: Vec2, ctx: &MenuCtx) -> (String, Vec<Entry>) 
         }
         Some(TileType::InlandLand) if !ctx.taken && is_village_plot(x, y) => {
             let mut list = vec![
-                item("Dig shrimp pond", SHRIMP_POND_COST, Tech::Pond, TileAction::DigPond),
+                item("Dig shrimp pond", ctx.prices.pond_cost(), Tech::Pond, TileAction::DigPond),
                 item("Build 5G Horse stable", HORSE_STABLE_COST, Tech::Horse, TileAction::BuildStable),
                 item("Build Skebob drone pad", DRONE_PAD_COST, Tech::Drone, TileAction::BuildDronePad),
             ];
@@ -320,10 +322,12 @@ fn dock_entries(i: usize, ctx: &MenuCtx) -> (String, Vec<Entry>) {
         return ("NEW DOCK".into(), list);
     }
     let crew = ctx.uncles.iter().filter(|(_, u)| crate::systems::gameplay::dock_of(u) == Some(i)).count();
-    let mut list: Vec<Entry> = if crew < CREW_MAX {
+    let mut list: Vec<Entry> = if !ctx.research.has(Tech::FootUncle) {
+        vec![Entry("Hired Hands".into(), "R&D".into(), None)]
+    } else if crew < CREW_MAX {
         UncleType::ALL
             .iter()
-            .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", u.cost()), (ctx.gold >= u.cost()).then_some(TileAction::HireAtDock(i, u))))
+            .map(|&u| Entry(format!("Hire {}", short(u)), format!("{}g", ctx.prices.hire_cost(u)), (ctx.gold >= ctx.prices.hire_cost(u)).then_some(TileAction::HireAtDock(i, u))))
             .collect()
     } else {
         vec![Entry("Crew is full".into(), format!("{CREW_MAX}/{CREW_MAX}"), None)]
@@ -397,6 +401,7 @@ pub fn rebuild_tile_menu(
         grid: &grid,
         lease: &lease,
         gold: game_state.gold,
+        prices: &game_state,
         uncles: &uncles,
         taken: tile_taken(uncles.iter().map(|(_, u)| (u.x, u.y)), &ponds_q, &market_q, (&stables_q, &roads), x, y),
         market: market_q.get_single().ok().copied(),
@@ -625,6 +630,7 @@ pub fn apply_tile_actions(
                     }
                 }
             }
+            TileAction::Hire(_) | TileAction::HireAtDock(..) if !research.has(crate::systems::gameplay::Tech::FootUncle) => {}
             TileAction::Hire(uncle_type) => {
                 // From an uncle's menu: into that uncle's dock.
                 if let Some(i) = crate::systems::gameplay::dock_at_tile(&grid.0, x, y) {
@@ -750,6 +756,8 @@ mod tests {
             awaiting_courier: false,
             crt: false,
             auto: AutoDispatch::Off,
+            hand: false,
+            hooked: None,
         }
     }
 
@@ -758,6 +766,7 @@ mod tests {
             grid,
             lease,
             gold,
+            prices: Box::leak(Box::default()),
             uncles,
             taken,
             market: None::<MarketTile>,
@@ -771,7 +780,11 @@ mod tests {
             site_here: None,
             kerimov_hired: false,
             docks: Box::leak(Box::default()),
-            research: Box::leak(Box::default()),
+            research: Box::leak(Box::new({
+                let mut r = crate::systems::gameplay::Research::default();
+                r.owned.insert(crate::systems::gameplay::Tech::FootUncle);
+                r
+            })),
             dock: crate::systems::gameplay::dock_at_tile(&grid.0, 0, 0),
         }
     }

@@ -2,9 +2,9 @@ use bevy::prelude::*;
 use rand::Rng;
 use crate::art::palette::{color, WOOD};
 use crate::art::terrain;
-use crate::components::{DayTint, LoreTint, Tile, TileType, Uncle, WorldBoard};
+use crate::components::{DayTint, Tile, TileType, Uncle, WorldBoard};
 use crate::constants::*;
-use crate::resources::{ActiveLoreEvent, DayNightCycle, LandLease, LoreEventDirector, TileGrid, WorldSeed};
+use crate::resources::{DayNightCycle, LandLease, TileGrid, WorldSeed};
 
 /// Wooden board frame around the map.
 const FRAME_OUTER: Color = color(WOOD[1]);
@@ -168,39 +168,6 @@ pub fn generate_tilemap(
         },
         DayTint,
     ));
-    // Weather wash for lore events (storm gloom, ghostly green).
-    commands.spawn((
-        SpriteBundle {
-            sprite: Sprite { color: Color::NONE, custom_size: Some(board_size()), ..default() },
-            transform: Transform::from_xyz(center.x, center.y, 8.5),
-            ..default()
-        },
-        LoreTint,
-    ));
-}
-
-/// Fades the lore wash toward the running event's color.
-pub fn update_lore_tint(
-    director: Res<LoreEventDirector>,
-    time: Res<Time>,
-    mut tint_q: Query<&mut Sprite, With<LoreTint>>,
-) {
-    let Ok(mut sprite) = tint_q.get_single_mut() else { return };
-    let target = match director.current_event {
-        ActiveLoreEvent::ZaraWindMaxingStorm => Color::srgba(0.10, 0.14, 0.26, 0.30),
-        ActiveLoreEvent::GhostArmyCounterattack => Color::srgba(0.55, 0.90, 0.60, 0.12),
-        ActiveLoreEvent::RotterdamCodingShrimp => Color::srgba(0.94, 0.50, 0.42, 0.10),
-        _ => Color::srgba(0.0, 0.0, 0.0, 0.0),
-    };
-    let t = (time.delta_seconds() * 2.0).min(1.0);
-    let a = sprite.color.to_srgba();
-    let b = target.to_srgba();
-    sprite.color = Color::srgba(
-        a.red + (b.red - a.red) * t,
-        a.green + (b.green - a.green) * t,
-        a.blue + (b.blue - a.blue) * t,
-        a.alpha + (b.alpha - a.alpha) * t,
-    );
 }
 
 /// Dark wash over land that isn't leased yet.

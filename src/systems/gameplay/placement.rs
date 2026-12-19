@@ -53,6 +53,8 @@ pub(crate) fn spawn_uncle(
         awaiting_courier: false,
         crt: kit.crt,
         auto: kit.auto,
+        hand: kit.hand,
+        hooked: None,
     };
     uncle.basket.fish = basket;
     let start = uncle.pos;
@@ -202,11 +204,12 @@ pub(crate) fn try_hire(
     let Some(slot) = (0..CREW_MAX as u8).find(|s| !crew.contains(s)) else {
         return Err(BuildRefused::Occupied);
     };
-    let cost = uncle_type.cost();
+    let cost = game_state.hire_cost(uncle_type);
     if game_state.gold < cost {
         return Err(BuildRefused::TooPoor);
     }
     game_state.gold -= cost;
+    game_state.crew += 1;
     let site = super::docks::dock_site(&grid.0, dock);
     let (x, y) = (site.x as usize, site.y as usize);
     let kit = UncleKit { auto: docks.orders(dock).sell, ..default() };
@@ -257,12 +260,14 @@ pub(crate) fn try_dig_pond(
     if occupied {
         return Err(BuildRefused::Occupied);
     }
-    if game_state.gold < SHRIMP_POND_COST {
+    let pond_cost = game_state.pond_cost();
+    if game_state.gold < pond_cost {
         return Err(BuildRefused::TooPoor);
     }
-    game_state.gold -= SHRIMP_POND_COST;
+    game_state.gold -= pond_cost;
+    game_state.ponds += 1;
     spawn_shrimp_pond(commands, world_art, tile_world_pos(x, y), x, y, SHRIMP_POND_UNITS);
-    pond_built.send(ShrimpPondBuiltEvent { x, y, cost: SHRIMP_POND_COST });
+    pond_built.send(ShrimpPondBuiltEvent { x, y, cost: pond_cost });
     Ok(())
 }
 

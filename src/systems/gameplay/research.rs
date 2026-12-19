@@ -16,7 +16,7 @@ pub enum Tech {
     CrtBasket,
     FiberOpticRod,
     GearAgartha,
-    // Fleet (the Sea Chart arrives in a later update)
+    // Fleet (upgrades the world-map ships)
     RowingSkiff,
     Outboard,
     Trawler,
@@ -111,17 +111,17 @@ macro_rules! tech {
 /// The whole board, lane by lane, left to right within each lane.
 pub const TECHS: &[TechDef] = &[
     tech!(CaneRod, Gear, 0, "CANE ROD", 0, Base, ["Plain old fishing"], []),
-    tech!(BaitTin, Gear, 1, "BAIT TIN", 120, Buy, ["Catch +10%"], []),
-    tech!(FiberglassRod, Gear, 2, "FIBERGLASS ROD", 700, Buy, ["Rare parts +25% luck"], []),
-    tech!(CrtBasket, Gear, 4, "CRT BASKET", 1500, Buy, ["Unlocks CRT-Stasis Baskets", "Fish age at half speed"], ["350g per uncle"]),
-    tech!(FiberOpticRod, Gear, 6, "FIBER-OPTIC ROD", 6000, Buy, ["Catch +25%", "Rare parts +25% luck"], []),
+    tech!(BaitTin, Gear, 1, "BAIT TIN", 120, Buy, ["Catch +10%", "Auto-reel +15%"], []),
+    tech!(FiberglassRod, Gear, 2, "FIBERGLASS ROD", 700, Buy, ["Rare parts +25% luck", "Auto-reel +15%"], []),
+    tech!(CrtBasket, Gear, 4, "CRT BASKET", 1500, Buy, ["Unlocks CRT-Stasis Baskets", "Fish age at half speed", "Auto-reel +15%"], ["350g per uncle"]),
+    tech!(FiberOpticRod, Gear, 6, "FIBER-OPTIC ROD", 6000, Buy, ["Catch +25%", "Rare parts +25% luck", "Auto-reel +15%"], []),
     tech!(GearAgartha, Gear, 8, "?", 0, Mystery, [], []),
     tech!(RowingSkiff, Fleet, 0, "ROWING SKIFF", 0, Base, ["Oars and a tarp"], []),
-    tech!(Outboard, Fleet, 2, "OUTBOARD", 600, Future, ["Sea Chart expeditions"], ["Noisy: rares -10%"]),
-    tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Future, ["Bigger holds, radio"], ["Crew may not come back"]),
-    tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Future, ["Finds rare shoals"], []),
+    tech!(Outboard, Fleet, 2, "OUTBOARD", 600, Buy, ["Ships sail +50%"], []),
+    tech!(Trawler, Fleet, 4, "TRAWLER", 3000, Buy, ["Fishing hauls x2"], []),
+    tech!(SonarBoat, Fleet, 6, "SONAR BOAT", 12000, Buy, ["Sonar range +3", "Fishing hauls x1.5"], []),
     tech!(FleetAgartha, Fleet, 8, "?", 0, Mystery, [], []),
-    tech!(FootUncle, Crew, 0, "ON FOOT", 0, Base, ["Uncles walk to market"], []),
+    tech!(FootUncle, Crew, 0, "HIRED HANDS", 250, Buy, ["Hire uncles who fish on their own"], ["No perfect-reel bonus"]),
     tech!(Boots, Crew, 1, "FISHING BOOTS", 100, Buy, ["Unlocks boots: walk +25% a level"], []),
     tech!(Horse, Crew, 2, "5G HORSE", 500, Buy, ["Unlocks stables", "Horses fetch hauls"], ["Land only"]),
     tech!(Drone, Crew, 4, "SKEBOB DRONE", 1200, Buy, ["Unlocks drone pads", "Flies straight to market"], ["Half speed in storms"]),
@@ -223,6 +223,12 @@ impl Research {
         m
     }
 
+    /// Hired uncles' reel skill from the gear lane: each chip closes 15% of
+    /// the gap to a sure landing on uncommon-and-rarer bites.
+    pub fn auto_reel(&self) -> f32 {
+        [Tech::BaitTin, Tech::FiberglassRod, Tech::CrtBasket, Tech::FiberOpticRod].iter().filter(|&&t| self.has(t)).count() as f32 * 0.15
+    }
+
     /// Part luck from the gear lane.
     pub fn luck(&self) -> f32 {
         [Tech::FiberglassRod, Tech::FiberOpticRod].iter().filter(|&&t| self.has(t)).count() as f32 * 0.25
@@ -278,7 +284,7 @@ mod tests {
     #[test]
     fn base_chips_are_owned_and_the_next_one_is_buyable() {
         let r = Research::default();
-        assert!(r.has(Tech::CaneRod) && r.has(Tech::FootUncle));
+        assert!(r.has(Tech::CaneRod) && !r.has(Tech::FootUncle), "hiring is researched");
         assert_eq!(r.state(Tech::BaitTin, &at_stage(0)), ChipState::Next);
         // Fiberglass needs the Bait Tin first, and the Co-op era.
         assert_eq!(r.state(Tech::FiberglassRod, &at_stage(1)), ChipState::Locked);
@@ -306,7 +312,7 @@ mod tests {
     fn future_and_mystery_chips_cannot_be_bought() {
         let mut r = Research::default();
         let mut gs = GameState { gold: 1_000_000, ..default() };
-        assert!(!r.try_buy(Tech::Outboard, &at_stage(4), &mut gs));
+        assert!(!r.try_buy(Tech::ShrimpWorks, &at_stage(4), &mut gs));
         assert!(!r.try_buy(Tech::GearAgartha, &at_stage(4), &mut gs));
     }
 

@@ -308,7 +308,7 @@ pub fn uncle_trip_system(
                     let gold = sale_value(base, haul, game_state.multiplier * progress.relic_mult(), director.cash_out_mult() * demand.value());
                     game_state.gold += gold;
                     game_state.fish_count += fish_count;
-                    game_state.multiplier = (game_state.multiplier + MULTIPLIER_INCREMENT).min(MAX_MULTIPLIER);
+                    game_state.record_sale();
                     cash_outs.send(CashOutEvent { fish_count, gold_earned: gold });
                     let label = match combo {
                         Some(tag) => format!("+{gold}g  x{haul:.2} {} COMBO", tag.label().to_uppercase()),
@@ -485,5 +485,28 @@ mod tests {
         assert_eq!(haul_multiplier(&[fish.clone()]).0, 1.0);
         assert!((haul_multiplier(&vec![fish.clone(); 2]).0 - 1.15).abs() < 1e-6);
         assert!((haul_multiplier(&vec![fish; 5]).0 - 1.6).abs() < 1e-6);
+    }
+}
+
+/// Keeps the payroll counts behind rising prices current, and cools the sale
+/// streak once sales stop.
+pub fn economy_tick(
+    time: Res<Time>,
+    mut game_state: ResMut<GameState>,
+    uncles: Query<&Uncle>,
+    ponds: Query<(), With<ShrimpPond>>,
+) {
+    let crew = uncles.iter().filter(|u| !u.hand).count() as u32;
+    let pond_count = ponds.iter().count() as u32;
+    if game_state.crew != crew {
+        game_state.crew = crew;
+    }
+    if game_state.ponds != pond_count {
+        game_state.ponds = pond_count;
+    }
+    let dt = time.delta_seconds();
+    game_state.since_sale += dt;
+    if game_state.since_sale > STREAK_GRACE_SECONDS && game_state.multiplier > 1.0 {
+        game_state.multiplier = (game_state.multiplier - STREAK_COOL_PER_SECOND * dt).max(1.0);
     }
 }

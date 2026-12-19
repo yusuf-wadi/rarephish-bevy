@@ -479,7 +479,7 @@ pub fn update_side_panel(
     let afford = |c: u32| game_state.gold >= c;
     let key = format!(
         "{:?}|{:?}|{:?}|{:?}|{}|{}",
-        ui_state.plan.as_ref().map(|p| (p.path.len(), p.in_range, p.turn)),
+        ui_state.plan.as_ref().map(|p| (p.path.len(), p.in_range, p.turn, p.haul)),
         ui_state.gate.map(|g| (g, world.gate_open(g), g.cost().map(afford))),
         ui_state.hover_site,
         ui_state.selected,
@@ -529,8 +529,13 @@ pub fn update_side_panel(
                         }
                     }
                 });
+            if let Some(g) = plan.fishing {
+                // A fishing trip: the ground and the haul it brings home.
+                p.spawn(ImageBundle { image: UiImage::new(art.site(SITES[g].kind, true)), style: Style { width: Val::Px(28.0), height: Val::Px(24.0), ..default() }, ..default() });
+                p.spawn(text(format!("+{}g", plan.haul), &ui.lcd, 22.0, C_PHOS));
+            }
             p.spawn(text(format!("{:.0}% LOST", odds.lost * 100.0), &ui.lcd, 18.0, if odds.lost > 0.2 { C_RED } else { Color::srgb(0.62, 0.70, 0.67) }));
-            p.spawn(text(mmss(plan.seconds()), &ui.lcd, 26.0, C_AMBER));
+            p.spawn(text(mmss(plan.seconds(world.speed())), &ui.lcd, 26.0, C_AMBER));
             // Fuel: the loop against the ship's range.
             let fuel = plan.path.len() as f32 / SHIP_RANGE as f32;
             p.spawn(NodeBundle { style: Style { width: Val::Percent(100.0), height: Val::Px(8.0), ..default() }, background_color: palette::color(AZ_AMBER_GHOST).into(), ..default() })
@@ -679,7 +684,7 @@ pub fn update_fleet_strip(
     for (st, mut t) in status.iter_mut() {
         let Some(s) = world.ships.iter().find(|s| s.id == st.0) else { continue };
         let (value, color) = match &s.voyage {
-            Some(v) => (mmss((v.path.len() as f32 - 1.0 - v.pos) / world::SHIP_SPEED), C_AMBER),
+            Some(v) => (mmss((v.path.len() as f32 - 1.0 - v.pos) / world.speed()), C_AMBER),
             None if s.damage > 0 => ("REPAIR".to_string(), C_RED),
             None => ("PORT".to_string(), C_PHOS),
         };

@@ -22,7 +22,7 @@ pub fn uncle_mood_system(
     let night = !cycle.is_daytime();
     for (entity, mut uncle) in uncles_q.iter_mut() {
         uncle.mood = tick_mood(uncle.mood, dt, night);
-        let can_doze = night && uncle.mood == UncleMood::Awake && uncle.state == UncleState::Fishing;
+        let can_doze = night && !uncle.hand && uncle.mood == UncleMood::Awake && uncle.state == UncleState::Fishing;
         if can_doze && world_seed.rng.gen::<f32>() < DOZE_CHANCE_PER_SECOND * dt {
             uncle.mood = UncleMood::Dozing;
             dozed.send(UncleDozedEvent { uncle: entity });

@@ -74,6 +74,7 @@ fn main() {
         .init_resource::<KerimovAura>()
         .init_resource::<Streaks>()
         .init_resource::<gameplay::Docks>()
+        .init_resource::<gameplay::HandLine>()
         .init_resource::<gameplay::SelectedDock>()
         .init_resource::<gameplay::Research>()
         .init_resource::<systems::hud::ActiveTab>()
@@ -97,9 +98,11 @@ fn main() {
         .add_systems(Startup, (camera::setup_cameras, (art::load_ui_assets, setup::setup_ui, systems::upgrades::spawn_upgrades, systems::world_map::spawn_world_map).chain()))
         .add_systems(Startup, tilemap::generate_tilemap)
         .add_systems(Startup, catch_feed::setup_catch_feed)
+        .add_systems(Startup, gameplay::spawn_reel_panel.after(art::load_ui_assets))
         .add_systems(Startup, (gameplay::spawn_hover_tooltip.after(art::load_ui_assets), gameplay::configure_gizmos))
         // Pointer state is read by every input system, after UI focus is known.
         .add_systems(PreUpdate, (camera::sync_world_viewport, gameplay::update_pointer, systems::confirm::confirm_input, systems::confirm::gate_board_keys).chain().after(bevy::ui::UiSystem::Focus))
+        .add_systems(PreUpdate, gameplay::economy_tick)
         .add_systems(Update, camera::camera_controls.in_set(GameSet::Input))
         .add_systems(Update, (
             (
@@ -108,7 +111,7 @@ fn main() {
                 tile_menu::tile_menu_buttons,
                 tile_menu::tile_menu_input,     // right-click menu
             ).chain(),
-            tile_menu::lease_hotkey,
+            (tile_menu::lease_hotkey, gameplay::hook_click),
             gameplay::ghost_army_hotkey,
             save::ascend_hotkey,
             gameplay::paint_roads,
@@ -132,6 +135,7 @@ fn main() {
             day_night::day_night_cycle_system,
             gameplay::uncle_mood_system,
             gameplay::uncle_fishing_system,
+            (gameplay::ensure_hand_uncle, gameplay::hook_system, gameplay::hand_line_system).chain(),
             gameplay::fish_escape_system,
             gameplay::uncle_trip_system,
             gameplay::courier_system,
@@ -146,7 +150,7 @@ fn main() {
             (gameplay::apply_dock_orders, gameplay::hold_rares_system),
             (gameplay::staff_director_system, gameplay::staff_movement_system, gameplay::guard_system, gameplay::staff_defenses).chain(),
             gameplay::raid_report_system,
-            gameplay::voyage_system,
+            (gameplay::sync_fleet_tech, gameplay::voyage_system).chain(),
         ).in_set(GameSet::Simulation))
         .add_systems(Update, (
             (
@@ -174,7 +178,6 @@ fn main() {
             ui::update_fishdex_display,
             ui::update_shrimp_market_ui,
             ui::update_lore_banner,
-            tilemap::update_lore_tint,
             gameplay::close_raid_portals,
             gameplay::spin_raid_portals,
             gameplay::float_text_system,
@@ -213,6 +216,8 @@ fn main() {
             systems::hud::update_dock_panel,
             systems::hud::tab_visuals,
             systems::confirm::sync_confirm,
+            gameplay::reel_panel_visuals,
+            gameplay::hook_markers,
         ).in_set(GameSet::UiSync))
         .add_systems(Update, (
             systems::world_map::world_visibility,
